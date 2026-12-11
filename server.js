@@ -10,7 +10,7 @@ const PORT = process.env.PORT || 3000;
 const HOST_KEY = process.env.HOST_KEY || ''; // 설정하면 /host?key=값 으로만 진행 가능
 
 const data = JSON.parse(fs.readFileSync(path.join(__dirname, 'questions.json'), 'utf8'));
-const S = Object.assign({ seconds: 10, correctPoints: 5, pointsPerSecond: 0.5, hintAtSecond: 5 }, data.settings || {});
+const S = Object.assign({ seconds: 10, correctPoints: 5, pointsPerSecond: 0.5, hintAtSecond: 5, tileGrid: 3, tileEverySec: 2 }, data.settings || {});
 const QUESTIONS = data.questions;
 const LETTERS = ['A', 'B', 'C', 'D'];
 
@@ -22,6 +22,11 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/host', (req, res) => res.sendFile(path.join(__dirname, 'public', 'host.html')));
 app.get('/play', (req, res) => res.sendFile(path.join(__dirname, 'public', 'play.html')));
 app.get('/health', (req, res) => res.send('ok'));
+// 저장소의 public/media 폴더에 넣어 둔 음원·사진 목록 (진행 화면이 자동으로 불러옴)
+app.get('/media-list', (req, res) => {
+  try { res.json(fs.readdirSync(path.join(__dirname, 'public', 'media')).filter(f => /\.(mp3|m4a|wav|ogg|aac|jpe?g|png|webp|gif)$/i.test(f))); }
+  catch (e) { res.json([]); }
+});
 app.get('/qr', async (req, res) => {
   const url = String(req.query.url || '').slice(0, 300);
   if (!/^https?:\/\//.test(url)) return res.status(400).send('bad url');
@@ -45,6 +50,7 @@ const game = {
   qIndex: -1,
   qStartedAt: 0,
   timer: null,
+  tileOrder: [], // 사진 칸이 열리는 순서 (문제마다 새로 섞음)
   players: new Map(), // id -> player
   lastRound: null,
 };
@@ -92,6 +98,7 @@ function hostView() {
     total: QUESTIONS.length,
     settings: S,
     question: q || null,
+    tileOrder: game.tileOrder,
     remainingMs: remainingMs(),
     answered: game.phase === 'question' || game.phase === 'reveal' ? answeredCount() : 0,
     playerCount: game.players.size,
@@ -126,6 +133,9 @@ function playerView(p) {
     v.hint = q.hint || '';
     v.media = q.media;
     v.hasImage = q.type === 'person' && images.has(q.media);
+    v.tileOrder = game.tileOrder;
+    v.tileGrid = S.tileGrid;
+    v.tileEvery = S.tileEverySec;
   }
   if (q && game.phase === 'reveal') {
     v.answer = q.answer;
@@ -162,8 +172,19 @@ function goReady(i) {
   broadcast();
 }
 
+function makeTileOrder() {
+  const n = S.tileGrid * S.tileGrid;
+  const center = Math.floor(n / 2);
+  const rest = [...Array(n).keys()].filter(i => i !== center);
+  for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+  // 얼굴이 있는 가운데 칸은 너무 일찍 열리지 않게 뒤쪽에 둠
+  rest.splice(rest.length - 2 + Math.floor(Math.random() * 3), 0, center);
+  return rest;
+}
+
 function startQuestion() {
   clearTimer();
+  game.tileOrder = makeTileOrder();
   game.phase = 'question';
   game.qStartedAt = Date.now();
   game.timer = setTimeout(endQuestion, S.seconds * 1000 + 150);

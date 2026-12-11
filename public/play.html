@@ -46,6 +46,7 @@
   .qwrap { flex:1; display:flex; flex-direction:column; gap:10px; min-height:0; }
   .stage { position:relative; flex:1 1 0; min-height:150px; border-radius:18px; background:#0e0b22; border:1px solid #2e2860; overflow:hidden;
            display:flex; align-items:center; justify-content:center; }
+  .stage .cvbox { position:absolute; top:8px; left:8px; right:8px; bottom:56px; display:flex; align-items:center; justify-content:center; }
   .stage canvas, .stage img { max-width:100%; max-height:100%; display:block; }
   .stage .clef { font-size:96px; line-height:1; animation:bob 1.4s ease-in-out infinite alternate; }
   .stage .notes span { position:absolute; bottom:-30px; font-size:26px; opacity:0; animation:float 3s linear infinite; }
@@ -73,6 +74,7 @@
 <main id="app"></main>
 <div class="conn hidden" id="conn">연결이 끊겼어요. 다시 연결하는 중…</div>
 <script src="/socket.io/socket.io.js"></script>
+<script src="/tiles.js"></script>
 <script>
 const LET = ['A','B','C','D'];
 const TYPE = { song:{ icon:'🎵', label:'노래 퀴즈', tip:'노래를 잘 들어보세요!' }, person:{ icon:'👤', label:'인물 퀴즈', tip:'화면의 사진을 잘 보세요!' } };
@@ -198,25 +200,8 @@ function stageHTML(s, reveal){
     const notes = ['♪','♫','♩','♬','♪','♫'].map((n,i)=>`<span style="left:${8+i*16}%;animation-delay:${i*0.5}s">${n}</span>`).join('');
     return `<div class="stage"><div class="notes">${notes}</div><div class="clef">🎼</div>${reveal ? `<div class="ansname">🎵 ${esc(s.answerText||'')}</div>` : ''}${wait}${hint}</div>`;
   }
-  const body = s.hasImage ? `<canvas id="pcv"></canvas>` : `<div class="who">👤</div>`;
+  const body = s.hasImage ? `<div class="cvbox"><canvas id="pcv"></canvas></div>` : `<div class="who">👤</div>`;
   return `<div class="stage" id="stage">${body}${reveal ? `<div class="ansname">${esc(s.answerText||'')}</div>` : ''}${wait}${hint}</div>`;
-}
-const smallCv = document.createElement('canvas');
-function drawMosaic(cv, im, t, full){
-  if (!im || !im.complete || !im.naturalWidth) return;
-  const box = cv.parentElement.getBoundingClientRect();
-  const ar = im.naturalWidth / im.naturalHeight;
-  let H = Math.floor(box.height), W = Math.floor(H * ar);
-  if (W > box.width) { W = Math.floor(box.width); H = Math.floor(W / ar); }
-  const dpr = window.devicePixelRatio || 1;
-  if (cv.width !== Math.round(W*dpr)) { cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); cv.style.width = W+'px'; cv.style.height = H+'px'; }
-  const ctx = cv.getContext('2d');
-  if (full) { ctx.imageSmoothingEnabled = true; ctx.drawImage(im, 0, 0, cv.width, cv.height); return; }
-  const blocks = Math.round(5 + Math.pow(t, 2.2) * 55); // 진행 화면과 같은 속도로 선명해짐
-  const sw = Math.max(1, blocks), sh = Math.max(1, Math.round(blocks / ar));
-  smallCv.width = sw; smallCv.height = sh;
-  const sx = smallCv.getContext('2d'); sx.imageSmoothingEnabled = true; sx.drawImage(im, 0, 0, sw, sh);
-  ctx.imageSmoothingEnabled = false; ctx.drawImage(smallCv, 0, 0, sw, sh, 0, 0, cv.width, cv.height);
 }
 function startStage(s, reveal){
   cancelAnimationFrame(stageRAF);
@@ -228,7 +213,7 @@ function startStage(s, reveal){
   const tick = () => {
     const left = Math.max(0, endAt - performance.now());
     const t = 1 - left / totalMs;
-    if (cv) drawMosaic(cv, stageImg, t, reveal);
+    if (cv) drawTiles(cv, stageImg, (totalMs - left) / 1000, s.tileOrder, s.tileGrid || 3, s.tileEvery || 2, reveal);
     if (!reveal) {
       const hb = document.getElementById('hintbar');
       if (hb && (totalMs - left) / 1000 >= s.hintAt) { hb.classList.add('show'); const w = document.getElementById('hintwait'); if (w) w.remove(); }

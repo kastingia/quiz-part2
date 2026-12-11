@@ -85,8 +85,22 @@ async function addFiles(files) {
   toast(`${n}개 파일을 불러왔어요` + (skipped.length ? ` · 건너뜀: ${skipped.slice(0, 3).join(', ')}` : ''));
   sceneKey = ''; render();
 }
+async function loadBundledMedia() {
+  try {
+    const list = await fetch('/media-list').then(r => r.json());
+    let n = 0;
+    for (const f of list) {
+      const key = keyFromName(f);
+      if (!key || media[key]) continue; // 노트북에서 직접 불러온 파일이 있으면 그걸 우선
+      const blob = await fetch('/media/' + encodeURIComponent(f)).then(r => r.blob());
+      setMedia(key, blob, f); n++;
+    }
+    if (n) { sceneKey = ''; render(); uploadImages(); }
+  } catch (e) {}
+}
 (async () => {
   try { const all = await idbAll(); for (const k in all) setMedia(k, all[k].blob, all[k].name); if (Object.keys(all).length) { sceneKey = ''; render(); uploadImages(); } } catch (e) {}
+  loadBundledMedia();
 })();
 $('fileIn').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
 
@@ -177,24 +191,6 @@ function fadeOut(a, ms = 500) {
 }
 function stopAllAudio() { if (audio && !audio.paused) fadeOut(audio, 400); }
 
-// 모자이크: 시간이 갈수록 칸이 잘게 쪼개지며 선명해짐 (문제 시간 안에는 완전히 선명해지지 않음)
-const small = document.createElement('canvas');
-function drawMosaic(cv, im, t /* 0~1 */, full) {
-  if (!im || !im.complete || !im.naturalWidth) return;
-  const box = cv.parentElement.getBoundingClientRect();
-  const ar = im.naturalWidth / im.naturalHeight;
-  let H = Math.floor(box.height), W = Math.floor(H * ar);
-  if (W > box.width) { W = Math.floor(box.width); H = Math.floor(W / ar); }
-  const dpr = window.devicePixelRatio || 1;
-  if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; }
-  const ctx = cv.getContext('2d');
-  if (full) { ctx.imageSmoothingEnabled = true; ctx.drawImage(im, 0, 0, cv.width, cv.height); return; }
-  const blocks = Math.round(5 + Math.pow(t, 2.2) * 55); // 가로 칸 수: 5칸 → 60칸
-  const sw = Math.max(1, blocks), sh = Math.max(1, Math.round(blocks / ar));
-  small.width = sw; small.height = sh;
-  const sctx = small.getContext('2d'); sctx.imageSmoothingEnabled = true; sctx.drawImage(im, 0, 0, sw, sh);
-  ctx.imageSmoothingEnabled = false; ctx.drawImage(small, 0, 0, sw, sh, 0, 0, cv.width, cv.height);
-}
 
 // ---------------- 그리기 ----------------
 function render() {
@@ -274,7 +270,7 @@ function renderReady() {
   const warn = !m ? `<div class="warn">⚠️ ${q.type === 'song' ? '음원' : '사진'} 파일(${esc(q.media)})이 아직 없어요 — 메뉴 › 음원·사진 불러오기</div>` : '';
   screen.innerHTML = `<div class="ready"><div class="qn">Q${st.qIndex + 1} / ${st.total}</div><div class="icon">${T.icon}</div>
     <div class="label">${T.label}</div>
-    <div class="press">${q.type === 'song' ? '노래를 듣고 제목을 맞혀보세요' : '점점 선명해지는 사진, 누구일까요?'}</div>
+    <div class="press">${q.type === 'song' ? '노래를 듣고 제목을 맞혀보세요' : '2초마다 한 칸씩 열리는 사진, 누구일까요?'}</div>
     <div class="press">Space 또는 ▶ 를 누르면 시작해요</div>${warn}</div>`;
   beep(660, 0.15, 0.1);
 }
@@ -303,7 +299,7 @@ function renderQuestion() {
   let stage;
   if (q.type === 'person') {
     stage = media[q.media] && media[q.media].kind === 'image'
-      ? `<canvas id="cv"></canvas><div class="hint" id="hint"><b>💡 힌트</b>${esc(q.hint || '')}</div>`
+      ? `<div class="cvbox"><canvas id="cv"></canvas></div><div class="hint" id="hint"><b>💡 힌트</b>${esc(q.hint || '')}</div>`
       : `<div class="missing">사진 파일(${esc(q.media)})이 없어요<br>힌트: ${esc(q.hint || '')}</div><div class="hint" id="hint"><b>💡 힌트</b>${esc(q.hint || '')}</div>`;
   } else {
     stage = `<div class="songnote">${media[q.media] ? '🎧 노래를 잘 들어보세요!' : `⚠️ 음원 파일(${esc(q.media)})이 없어요`}</div>
@@ -338,7 +334,7 @@ function renderQuestion() {
     $('ring').classList.toggle('hurry', sec <= 3 && left > 0);
     if (sec !== lastBeep && sec <= 3 && sec > 0) { beep(1200, 0.08, 0.12, 'square'); }
     lastBeep = sec;
-    if (cv && im) drawMosaic(cv, im, t, false);
+    if (cv && im) drawTiles(cv, im, (totalMs - left) / 1000, st.tileOrder, S.tileGrid || 3, S.tileEverySec || 2, false);
     const hint = $('hint'); if (hint && (S.seconds - left / 1000) >= S.hintAtSecond) hint.classList.add('show');
     if (left <= 0) {
       if (q.type === 'song' && audio && audioKey === q.media) { audio.pause(); }

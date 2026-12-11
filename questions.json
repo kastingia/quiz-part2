@@ -1,5 +1,5 @@
 {
-  "settings": {"seconds": 10, "correctPoints": 5, "pointsPerSecond": 0.5, "hintAtSecond": 5},
+  "settings": {"seconds": 10, "correctPoints": 5, "pointsPerSecond": 0.5, "hintAtSecond": 5, "tileGrid": 3, "tileEverySec": 2},
   "questions": [
     {"type": "song", "media": "q01", "start": 0, "answer": "B", "title": "김완선 - 리듬 속의 그 춤을", "options": ["삐에로는 우릴 보고 웃지", "리듬 속의 그 춤을", "리듬 속의 그 출근을", "오늘 밤"], "hint": "1987년 · 김완선"},
     {"type": "person", "media": "q02", "answer": "D", "title": "이재용", "hint": "갤럭시 스마트폰 · 삼성전자 회장", "options": ["최태원", "정의선", "갤럭시 매장 점장님", "이재용"]},
