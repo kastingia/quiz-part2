@@ -20,6 +20,7 @@ const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000 });
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/host', (req, res) => res.sendFile(path.join(__dirname, 'public', 'host.html')));
+app.get('/play', (req, res) => res.sendFile(path.join(__dirname, 'public', 'play.html')));
 app.get('/health', (req, res) => res.send('ok'));
 app.get('/qr', async (req, res) => {
   const url = String(req.query.url || '').slice(0, 300);

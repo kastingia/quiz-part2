@@ -118,7 +118,7 @@ function toggleFS() { if (!document.fullscreenElement) document.documentElement.
 function toggleMute() { muted = !muted; $('muteBtn').textContent = muted ? '효과음 켜기 (M)' : '효과음 끄기 (M)'; toast(muted ? '효과음 꺼짐 (노래는 그대로 나와요)' : '효과음 켜짐'); }
 document.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-  if (e.code === 'Space' || e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); next(); }
+  if (e.code === 'Space' || e.key === 'ArrowRight' || e.key === 'Enter' || e.key === 'PageDown') { e.preventDefault(); next(); }
   else if (e.key === 'f' || e.key === 'F') toggleFS();
   else if (e.key === 'm' || e.key === 'M') toggleMute();
 });
@@ -195,7 +195,7 @@ function mediaGrid() {
 
 function renderLobby() {
   stopAllAudio();
-  const joinUrl = location.origin + '/';
+  const joinUrl = location.origin + '/play';
   const players = st.players;
   const prev = $('chips') ? $('chips').dataset.n : null;
   if (!$('lobbyRoot')) {

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#14112b">
+<title>2부 퀴즈 참가</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+  :root { --bg:#14112b; --card:#221d45; --ink:#fff; --mute:#a9a3d6; --A:#e5484d; --B:#3e63dd; --C:#f5a524; --D:#30a46c; --gold:#ffd24a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--ink); font-family:Pretendard, -apple-system, 'Apple SD Gothic Neo', sans-serif; }
+  body { display:flex; flex-direction:column; min-height:100dvh; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:14px 18px; font-weight:700; }
+  header .me { font-size:15px; color:var(--mute); }
+  header .score { background:var(--card); padding:6px 12px; border-radius:999px; font-size:15px; }
+  main { flex:1; display:flex; flex-direction:column; padding:8px 18px 24px; gap:14px; }
+  .center { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:12px; }
+  h1 { font-size:28px; margin:0; line-height:1.3; }
+  p.sub { color:var(--mute); margin:0; font-size:16px; line-height:1.5; }
+  input { width:100%; font:inherit; font-size:20px; padding:16px; border-radius:14px; border:2px solid #3a3470; background:#0e0b22; color:#fff; text-align:center; }
+  button { font:inherit; border:0; cursor:pointer; }
+  .btn { width:100%; padding:16px; font-size:20px; font-weight:800; border-radius:14px; background:var(--gold); color:#1b1530; }
+  .btn:disabled { opacity:.5; }
+  .big-emoji { font-size:72px; line-height:1; }
+  .timer { height:10px; background:#2e2860; border-radius:99px; overflow:hidden; }
+  .timer i { display:block; height:100%; width:100%; background:linear-gradient(90deg,var(--gold),#ff7a45); transform-origin:left; }
+  .qhead { display:flex; justify-content:space-between; color:var(--mute); font-weight:700; }
+  .opts { flex:1; display:grid; grid-template-rows:repeat(4,1fr); gap:12px; }
+  .opt { display:flex; align-items:center; gap:14px; padding:14px 16px; border-radius:18px; color:#fff; font-size:20px; font-weight:700; text-align:left; min-height:72px; transition:transform .08s, opacity .2s, filter .2s; box-shadow:0 6px 0 rgba(0,0,0,.25); }
+  .opt:active { transform:translateY(3px); box-shadow:0 3px 0 rgba(0,0,0,.25); }
+  .opt .L { flex:none; width:40px; height:40px; border-radius:12px; background:rgba(255,255,255,.22); display:grid; place-items:center; font-weight:900; }
+  .opt.A{background:var(--A)} .opt.B{background:var(--B)} .opt.C{background:var(--C)} .opt.D{background:var(--D)}
+  .opts.locked .opt { opacity:.28; filter:grayscale(.6); pointer-events:none; }
+  .opts.locked .opt.mine { opacity:1; filter:none; outline:4px solid #fff; }
+  .opts.reveal .opt { opacity:.25; pointer-events:none; }
+  .opts.reveal .opt.right { opacity:1; outline:4px solid #fff; }
+  .opts.reveal .opt.mine:not(.right) { opacity:.6; text-decoration:line-through; }
+  .banner { border-radius:18px; padding:18px; text-align:center; }
+  .banner.ok { background:#1f6f4a; } .banner.no { background:#5b2330; } .banner.wait { background:var(--card); }
+  .banner b { display:block; font-size:28px; margin-bottom:4px; }
+  .pill { display:inline-block; background:var(--card); padding:8px 14px; border-radius:999px; color:var(--mute); font-weight:600; }
+  .rank { font-size:64px; font-weight:900; color:var(--gold); line-height:1; }
+  .hidden { display:none !important; }
+  .conn { position:fixed; bottom:0; left:0; right:0; text-align:center; padding:6px; font-size:13px; background:#5b2330; }
+  .confetti { position:fixed; inset:0; pointer-events:none; overflow:hidden; }
+  .confetti i { position:absolute; top:-20px; width:10px; height:16px; animation:fall linear forwards; }
+  @keyframes fall { to { transform:translateY(110vh) rotate(720deg); } }
+</style>
+</head>
+<body>
+<header class="hidden" id="hdr"><span class="me" id="me"></span><span class="score" id="score">0점</span></header>
+<main id="app"></main>
+<div class="conn hidden" id="conn">연결이 끊겼어요. 다시 연결하는 중…</div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const LET = ['A','B','C','D'];
+const TYPE = { song:{ icon:'🎵', label:'노래 퀴즈', tip:'노래를 잘 들어보세요!' }, person:{ icon:'👤', label:'인물 퀴즈', tip:'화면의 사진을 잘 보세요!' } };
+const $app = document.getElementById('app');
+const socket = io({ transports:['websocket','polling'] });
+let me = { id: localStorage.getItem('quiz2_id'), name: localStorage.getItem('quiz2_name') || '' };
+let st = null, endAt = 0, timerRAF = 0, lastKey = '', pending = false;
+
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fmt(n){ return (Math.round(n*10)/10).toString(); }
+
+function showJoin(err){
+  st = null; lastKey = 'join';
+  document.getElementById('hdr').classList.add('hidden');
+  $app.innerHTML = `
+    <div class="center">
+      <div class="big-emoji">🎤</div>
+      <h1>2부 노래·인물 퀴즈</h1>
+      <p class="sub">이름을 입력하고 입장하세요<br>빨리 맞힐수록 점수가 높아요!</p>
+    </div>
+    <input id="nm" maxlength="12" placeholder="이름 (예: 홍길동)" value="${esc(me.name)}" autocomplete="off">
+    ${err ? `<p class="sub" style="color:#ff8a8a;text-align:center">${esc(err)}</p>` : ''}
+    <button class="btn" id="go">입장하기</button>`;
+  const nm = document.getElementById('nm');
+  const go = () => {
+    const name = nm.value.trim();
+    if (!name) { nm.focus(); return; }
+    document.getElementById('go').disabled = true;
+    socket.emit('join', { name }, res => {
+      if (!res || !res.ok) return showJoin(res && res.error);
+      me = { id:res.id, name:res.name };
+      localStorage.setItem('quiz2_id', me.id); localStorage.setItem('quiz2_name', me.name);
+    });
+  };
+  document.getElementById('go').onclick = go;
+  nm.onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+
+function header(s){
+  const h = document.getElementById('hdr'); h.classList.remove('hidden');
+  document.getElementById('me').textContent = s.name;
+  document.getElementById('score').textContent = fmt(s.score) + '점';
+}
+
+function runTimer(){
+  cancelAnimationFrame(timerRAF);
+  const bar = document.getElementById('tbar'); const num = document.getElementById('tnum');
+  if (!bar) return;
+  const total = 10000;
+  const tick = () => {
+    const left = Math.max(0, endAt - performance.now());
+    bar.style.transform = `scaleX(${left/total})`;
+    if (num) num.textContent = Math.ceil(left/1000) + '초';
+    if (left > 0) timerRAF = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+function optsHTML(s, cls){
+  return `<div class="opts ${cls}" id="opts">${s.options.map((t,i)=>{
+    const L = LET[i];
+    const c = [L, s.myChoice===L?'mine':'', s.answer===L?'right':''].join(' ');
+    return `<button class="opt ${c}" data-l="${L}"><span class="L">${L}</span><span>${esc(t)}</span></button>`;
+  }).join('')}</div>`;
+}
+
+function render(s){
+  st = s; header(s);
+  const key = [s.phase, s.qIndex, s.myChoice, s.phase==='reveal'?s.gained:''].join('|');
+  if (key === lastKey && s.phase !== 'lobby') return; // 같은 화면이면 다시 그리지 않음
+  lastKey = key;
+  const T = TYPE[s.type] || {};
+  const qn = `Q${s.qIndex+1} / ${s.total}`;
+
+  if (s.phase === 'lobby') {
+    $app.innerHTML = `<div class="center"><div class="big-emoji">✅</div><h1>입장 완료!</h1>
+      <p class="sub">큰 화면을 보며 시작을 기다려 주세요</p><span class="pill">현재 ${s.playerCount}명 참가 중</span></div>`;
+  } else if (s.phase === 'ready') {
+    $app.innerHTML = `<div class="center"><span class="pill">${qn}</span><div class="big-emoji">${T.icon||'❓'}</div>
+      <h1>${T.label||''}</h1><p class="sub">${T.tip||''}<br>곧 보기가 나타나요</p></div>`;
+  } else if (s.phase === 'question') {
+    endAt = performance.now() + (s.remainingMs || 0);
+    const locked = !!s.myChoice;
+    $app.innerHTML = `
+      <div class="qhead"><span>${qn} · ${T.icon||''} ${T.label||''}</span><span id="tnum"></span></div>
+      <div class="timer"><i id="tbar"></i></div>
+      ${optsHTML(s, locked ? 'locked' : '')}
+      ${locked ? `<div class="banner wait"><b>제출 완료!</b>결과를 기다려 주세요</div>` : ''}`;
+    runTimer();
+    if (!locked) document.querySelectorAll('.opt').forEach(b => b.onclick = () => choose(b.dataset.l));
+  } else if (s.phase === 'reveal') {
+    cancelAnimationFrame(timerRAF);
+    const right = s.correct;
+    const msg = right ? `<div class="banner ok"><b>🎉 정답! +${fmt(s.gained)}점</b>${fmt(s.elapsed)}초 만에 맞혔어요</div>`
+      : s.myChoice ? `<div class="banner no"><b>😢 아쉬워요</b>정답은 ${s.answer}. ${esc(s.answerText)}</div>`
+      : `<div class="banner no"><b>⏰ 시간 초과</b>정답은 ${s.answer}. ${esc(s.answerText)}</div>`;
+    $app.innerHTML = `<div class="qhead"><span>${qn}</span><span>총 ${fmt(s.score)}점</span></div>${msg}${optsHTML(s,'reveal')}`;
+    if (right && navigator.vibrate) navigator.vibrate([60,40,60]);
+  } else if (s.phase === 'ranking') {
+    $app.innerHTML = `<div class="center"><p class="sub">${qn} 끝! 현재 순위</p><div class="rank">${s.rank||'-'}위</div>
+      <span class="pill">${s.playerCount}명 중 · 총 ${fmt(s.score)}점</span><p class="sub">큰 화면에서 순위를 확인하세요</p></div>`;
+  } else if (s.phase === 'final') {
+    const medal = ['','🥇','🥈','🥉'][s.rank] || '🏁';
+    $app.innerHTML = `<div class="center"><div class="big-emoji">${medal}</div><p class="sub">최종 순위</p>
+      <div class="rank">${s.rank||'-'}위</div><span class="pill">${s.playerCount}명 중 · 총 ${fmt(s.score)}점</span>
+      <p class="sub">참여해 주셔서 감사합니다!</p></div>`;
+    if (s.rank && s.rank <= 3) confetti();
+  }
+}
+
+function choose(L){
+  if (pending || !st || st.phase !== 'question' || st.myChoice) return;
+  pending = true;
+  if (navigator.vibrate) navigator.vibrate(30);
+  document.getElementById('opts').classList.add('locked');
+  document.querySelector(`.opt[data-l="${L}"]`).classList.add('mine');
+  socket.emit('answer', { qIndex: st.qIndex, choice: L }, () => { pending = false; });
+}
+
+function confetti(){
+  const box = document.createElement('div'); box.className = 'confetti'; document.body.appendChild(box);
+  const colors = ['#e5484d','#3e63dd','#f5a524','#30a46c','#ffd24a','#fff'];
+  for (let i=0;i<80;i++){ const c=document.createElement('i'); c.style.left=Math.random()*100+'vw'; c.style.background=colors[i%colors.length];
+    c.style.animationDuration=(2+Math.random()*2)+'s'; c.style.animationDelay=(Math.random()*1)+'s'; box.appendChild(c); }
+  setTimeout(()=>box.remove(), 5000);
+}
+
+socket.on('connect', () => {
+  document.getElementById('conn').classList.add('hidden');
+  if (me.id) socket.emit('join', { id: me.id, name: me.name }, res => {
+    if (!res || !res.ok) { localStorage.removeItem('quiz2_id'); me.id = null; showJoin(); }
+  });
+  else if (lastKey !== 'join') showJoin();
+});
+socket.on('disconnect', () => document.getElementById('conn').classList.remove('hidden'));
+socket.on('state', render);
+socket.on('kicked', () => { localStorage.removeItem('quiz2_id'); me.id = null; showJoin('게임이 초기화되었어요. 다시 입장해 주세요.'); });
+if (!me.id) showJoin();
+</script>
+</body>
+</html>

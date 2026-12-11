@@ -17,8 +17,8 @@
    - Start Command: `npm start`
    - Instance Type: Free
 4. 배포가 끝나면 주소가 나와요(예: `https://quiz-part2.onrender.com`).
-   - **진행 화면**: `https://주소/host` → 노트북에서 열어요.
-   - **참가 화면**: `https://주소/` → QR이 진행 화면에 자동으로 떠요.
+   - **첫 화면** `https://주소/`에서 진행자는 **게임 화면 열기**(`/host`)를 눌러요. QR이 뜨는 큰 화면이 열려요.
+   - 참가자는 그 QR을 찍으면 **참가 화면**(`/play`)으로 바로 들어와요.
 
 > Render 무료 서버는 15분 동안 아무도 접속하지 않으면 잠들어요. 행사 시작 **5분쯤 전에** 진행 화면을 미리 열어두세요.
 > (선택) Render의 Environment에 `HOST_KEY=원하는비밀번호`를 넣으면 진행 화면 주소가 `/host?key=원하는비밀번호`일 때만 진행할 수 있어요.
