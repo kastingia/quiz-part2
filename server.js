@@ -16,7 +16,7 @@ const LETTERS = ['A', 'B', 'C', 'D'];
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000 });
+const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000, maxHttpBufferSize: 4e6 });
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/host', (req, res) => res.sendFile(path.join(__dirname, 'public', 'host.html')));
@@ -27,6 +27,16 @@ app.get('/qr', async (req, res) => {
   if (!/^https?:\/\//.test(url)) return res.status(400).send('bad url');
   const png = await QRCode.toBuffer(url, { width: 600, margin: 1 });
   res.type('png').send(png);
+});
+
+// ---------------- 인물 사진 (진행 노트북이 올려 보냄, 메모리에만 보관) ----------------
+const images = new Map(); // 'q02' -> { buf, type }
+app.get('/img/:key', (req, res) => {
+  // 문제 진행 중이거나 정답 공개 때, 현재 문제의 사진만 보여 줌 (미리 엿보기 방지)
+  const q = QUESTIONS[game.qIndex];
+  const img = images.get(req.params.key);
+  if (!img || !q || q.media !== req.params.key || !['question', 'reveal'].includes(game.phase)) return res.status(404).end();
+  res.set('Cache-Control', 'no-store').type(img.type).send(img.buf);
 });
 
 // ---------------- 게임 상태 ----------------
@@ -111,6 +121,11 @@ function playerView(p) {
   if (q && (game.phase === 'question' || game.phase === 'reveal')) {
     v.options = q.options;
     v.remainingMs = remainingMs();
+    v.seconds = S.seconds;
+    v.hintAt = S.hintAtSecond;
+    v.hint = q.hint || '';
+    v.media = q.media;
+    v.hasImage = q.type === 'person' && images.has(q.media);
   }
   if (q && game.phase === 'reveal') {
     v.answer = q.answer;
@@ -226,6 +241,18 @@ io.on('connection', (socket) => {
   socket.on('host:goto', hostOnly((i) => { i = Number(i); if (i >= 0 && i < QUESTIONS.length) goReady(i); }));
   socket.on('host:reset', hostOnly((opt) => resetGame(!!(opt && opt.keepPlayers))));
   socket.on('host:final', hostOnly(() => { clearTimer(); game.phase = 'final'; broadcast(); }));
+  socket.on('host:image', hostOnly((msg, ack) => {
+    try {
+      const key = String(msg && msg.key || '');
+      const m = String(msg && msg.dataUrl || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+      if (!/^q\d{2,3}$/.test(key) || !m) { ack && ack({ ok: false }); return; }
+      const buf = Buffer.from(m[2], 'base64');
+      if (buf.length > 3e6) { ack && ack({ ok: false }); return; }
+      images.set(key, { buf, type: m[1] });
+      ack && ack({ ok: true });
+      if (game.phase === 'question' || game.phase === 'reveal') broadcast();
+    } catch (e) { ack && ack({ ok: false }); }
+  }));
   socket.on('host:kick', hostOnly((id) => {
     const p = game.players.get(id);
     if (p) { if (p.socketId) io.to(p.socketId).emit('kicked'); game.players.delete(id); broadcast(); }

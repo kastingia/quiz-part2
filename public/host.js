@@ -15,6 +15,7 @@ let img = null, imgKey = '';
 let endAt = 0, raf = 0, lastBeep = -1;
 let muted = false, actx = null;
 let finalStep = 0;
+let hostOk = false;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => (Math.round(n * 10) / 10).toString();
@@ -69,6 +70,7 @@ function setMedia(key, blob, name) {
   media[key] = { url: URL.createObjectURL(blob), kind, name };
   if (audioKey === key) { audio = null; audioKey = ''; }
   if (imgKey === key) { img = null; imgKey = ''; }
+  sentImages.delete(key);
 }
 async function addFiles(files) {
   let n = 0, skipped = [];
@@ -79,19 +81,49 @@ async function addFiles(files) {
     try { await idbPut(key, { blob: f, name: f.name }); } catch (e) {}
     n++;
   }
+  uploadImages(true);
   toast(`${n}개 파일을 불러왔어요` + (skipped.length ? ` · 건너뜀: ${skipped.slice(0, 3).join(', ')}` : ''));
   sceneKey = ''; render();
 }
 (async () => {
-  try { const all = await idbAll(); for (const k in all) setMedia(k, all[k].blob, all[k].name); if (Object.keys(all).length) { sceneKey = ''; render(); } } catch (e) {}
+  try { const all = await idbAll(); for (const k in all) setMedia(k, all[k].blob, all[k].name); if (Object.keys(all).length) { sceneKey = ''; render(); uploadImages(); } } catch (e) {}
 })();
 $('fileIn').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
+
+// 사진을 폰에서도 보이도록 서버로 보냄 (긴 변 720px JPEG로 줄여서)
+const sentImages = new Set();
+function shrinkImage(url) {
+  return new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 720 / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      res(c.toDataURL('image/jpeg', 0.82));
+    };
+    im.onerror = rej; im.src = url;
+  });
+}
+async function uploadImages(force) {
+  if (!socket.connected || !hostOk) return;
+  for (const key of Object.keys(media)) {
+    const m = media[key];
+    if (m.kind !== 'image' || (!force && sentImages.has(key))) continue;
+    try {
+      const dataUrl = await shrinkImage(m.url);
+      await new Promise((r) => socket.emit('host:image', { key, dataUrl }, (res) => { if (res && res.ok) sentImages.add(key); r(); }));
+    } catch (e) {}
+  }
+}
 
 // ---------------- 연결 ----------------
 function hello() {
   socket.emit('host:hello', { key: params.get('key') || '' }, (res) => {
     if (!res || !res.ok) { screen.innerHTML = `<div class="ready"><div class="label">🔒</div><div class="press">진행용 주소가 맞는지 확인해 주세요 (/host?key=…)</div></div>`; return; }
     QS = res.questions || [];
+    hostOk = true;
+    sentImages.clear(); uploadImages(true); // 서버가 다시 시작됐을 수 있으니 매번 다시 보냄
     $('gotoSel').innerHTML = QS.map((q, i) => `<option value="${i}">Q${i + 1} · ${TYPE[q.type]?.icon || ''} ${esc(q.title || '')}</option>`).join('');
   });
 }
@@ -275,7 +307,9 @@ function renderQuestion() {
       : `<div class="missing">사진 파일(${esc(q.media)})이 없어요<br>힌트: ${esc(q.hint || '')}</div><div class="hint" id="hint"><b>💡 힌트</b>${esc(q.hint || '')}</div>`;
   } else {
     stage = `<div class="songnote">${media[q.media] ? '🎧 노래를 잘 들어보세요!' : `⚠️ 음원 파일(${esc(q.media)})이 없어요`}</div>
-      <div class="eq" id="eq">${Array.from({ length: 14 }, (_, i) => `<i style="animation-delay:${(i * 0.13) % 0.9}s"></i>`).join('')}</div>`;
+      <div class="clefwrap"><div class="clef">🎼</div>
+      <div class="eq" id="eq">${Array.from({ length: 14 }, (_, i) => `<i style="animation-delay:${(i * 0.13) % 0.9}s"></i>`).join('')}</div></div>
+      ${q.hint ? `<div class="hint" id="hint"><b>💡 힌트</b>${esc(q.hint)}</div>` : ''}`;
   }
   screen.innerHTML = `
     <div class="qbar"><div class="ring" id="ring">${ringSVG()}<span id="rnum">${S.seconds}</span></div>

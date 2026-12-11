@@ -73,6 +73,10 @@
           font-size:calc(var(--u)*2.2); font-weight:800; transition:all .4s ease; white-space:nowrap; max-width:96%; overflow:hidden; text-overflow:ellipsis; }
   .hint.show { opacity:1; transform:translateX(-50%) translateY(0); }
   .hint b { color:var(--gold); margin-right:.5em; }
+  .clefwrap { display:flex; align-items:flex-end; gap:calc(var(--u)*3); height:70%; }
+  .clef { font-size:calc(var(--u)*16); line-height:1; animation:bob 1.6s ease-in-out infinite alternate; }
+  @keyframes bob { from { transform:translateY(0) rotate(-4deg) } to { transform:translateY(-12px) rotate(4deg) } }
+  .clefwrap .eq { height:80%; }
   .eq { display:flex; align-items:flex-end; gap:calc(var(--u)*1); height:60%; }
   .eq i { width:calc(var(--u)*2.6); background:linear-gradient(to top, var(--gold), #ff7a45); border-radius:8px 8px 3px 3px; animation:eq 0.9s ease-in-out infinite alternate; }
   .eq.stop i { animation-play-state:paused; opacity:.4; }

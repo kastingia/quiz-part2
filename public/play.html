@@ -42,6 +42,26 @@
   .pill { display:inline-block; background:var(--card); padding:8px 14px; border-radius:999px; color:var(--mute); font-weight:600; }
   .rank { font-size:64px; font-weight:900; color:var(--gold); line-height:1; }
   .hidden { display:none !important; }
+  /* 문제 화면: 위에 사진/높은음자리표 + 힌트, 아래에 2x2 보기 */
+  .qwrap { flex:1; display:flex; flex-direction:column; gap:10px; min-height:0; }
+  .stage { position:relative; flex:1 1 0; min-height:150px; border-radius:18px; background:#0e0b22; border:1px solid #2e2860; overflow:hidden;
+           display:flex; align-items:center; justify-content:center; }
+  .stage canvas, .stage img { max-width:100%; max-height:100%; display:block; }
+  .stage .clef { font-size:96px; line-height:1; animation:bob 1.4s ease-in-out infinite alternate; }
+  .stage .notes span { position:absolute; bottom:-30px; font-size:26px; opacity:0; animation:float 3s linear infinite; }
+  @keyframes bob { from { transform:translateY(0) rotate(-5deg) } to { transform:translateY(-10px) rotate(5deg) } }
+  @keyframes float { 0% { transform:translateY(0); opacity:0 } 15% { opacity:.9 } 100% { transform:translateY(-240px) rotate(25deg); opacity:0 } }
+  .stage .who { font-size:88px; opacity:.5; }
+  .stage .ansname { position:absolute; top:10px; left:50%; transform:translateX(-50%); background:rgba(20,17,43,.88); padding:6px 14px; border-radius:999px; font-weight:800; white-space:nowrap; }
+  .hintbar { position:absolute; left:10px; right:10px; bottom:10px; background:rgba(20,17,43,.92); border:2px solid var(--gold); border-radius:14px;
+             padding:8px 12px; font-size:16px; font-weight:800; text-align:center; opacity:0; transform:translateY(12px); transition:all .35s ease; }
+  .hintbar.show { opacity:1; transform:none; }
+  .hintbar b { color:var(--gold); margin-right:6px; }
+  .hintwait { position:absolute; left:0; right:0; bottom:12px; text-align:center; font-size:13px; color:var(--mute); }
+  .opts.grid { flex:none; grid-template-rows:none; grid-template-columns:1fr 1fr; gap:10px; }
+  .opts.grid .opt { flex-direction:column; align-items:flex-start; justify-content:space-between; gap:8px; min-height:92px; font-size:17px; padding:12px; }
+  .opts.grid .opt .L { width:32px; height:32px; border-radius:10px; font-size:16px; }
+  .banner.slim { padding:10px; } .banner.slim b { font-size:20px; margin:0; }
   .conn { position:fixed; bottom:0; left:0; right:0; text-align:center; padding:6px; font-size:13px; background:#5b2330; }
   .confetti { position:fixed; inset:0; pointer-events:none; overflow:hidden; }
   .confetti i { position:absolute; top:-20px; width:10px; height:16px; animation:fall linear forwards; }
@@ -59,7 +79,8 @@ const TYPE = { song:{ icon:'🎵', label:'노래 퀴즈', tip:'노래를 잘 들
 const $app = document.getElementById('app');
 const socket = io({ transports:['websocket','polling'] });
 let me = { id: localStorage.getItem('quiz2_id'), name: localStorage.getItem('quiz2_name') || '' };
-let st = null, endAt = 0, timerRAF = 0, lastKey = '', pending = false;
+let st = null, endAt = 0, timerRAF = 0, lastKey = '', pending = false, totalMs = 10000;
+let stageImg = null, stageRAF = 0;
 
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function fmt(n){ return (Math.round(n*10)/10).toString(); }
@@ -101,7 +122,7 @@ function runTimer(){
   cancelAnimationFrame(timerRAF);
   const bar = document.getElementById('tbar'); const num = document.getElementById('tnum');
   if (!bar) return;
-  const total = 10000;
+  const total = totalMs;
   const tick = () => {
     const left = Math.max(0, endAt - performance.now());
     bar.style.transform = `scaleX(${left/total})`;
@@ -121,7 +142,7 @@ function optsHTML(s, cls){
 
 function render(s){
   st = s; header(s);
-  const key = [s.phase, s.qIndex, s.myChoice, s.phase==='reveal'?s.gained:''].join('|');
+  const key = [s.phase, s.qIndex, s.myChoice, s.phase==='reveal'?s.gained:'', s.hasImage?1:0].join('|');
   if (key === lastKey && s.phase !== 'lobby') return; // 같은 화면이면 다시 그리지 않음
   lastKey = key;
   const T = TYPE[s.type] || {};
@@ -135,21 +156,28 @@ function render(s){
       <h1>${T.label||''}</h1><p class="sub">${T.tip||''}<br>곧 보기가 나타나요</p></div>`;
   } else if (s.phase === 'question') {
     endAt = performance.now() + (s.remainingMs || 0);
+    totalMs = (s.seconds || 10) * 1000;
     const locked = !!s.myChoice;
     $app.innerHTML = `
       <div class="qhead"><span>${qn} · ${T.icon||''} ${T.label||''}</span><span id="tnum"></span></div>
       <div class="timer"><i id="tbar"></i></div>
-      ${optsHTML(s, locked ? 'locked' : '')}
-      ${locked ? `<div class="banner wait"><b>제출 완료!</b>결과를 기다려 주세요</div>` : ''}`;
+      <div class="qwrap">
+        ${stageHTML(s, false)}
+        ${optsHTML(s, (locked ? 'locked ' : '') + 'grid')}
+        ${locked ? `<div class="banner wait slim"><b>제출 완료! 결과를 기다려 주세요</b></div>` : ''}
+      </div>`;
+    startStage(s, false);
     runTimer();
     if (!locked) document.querySelectorAll('.opt').forEach(b => b.onclick = () => choose(b.dataset.l));
   } else if (s.phase === 'reveal') {
     cancelAnimationFrame(timerRAF);
     const right = s.correct;
-    const msg = right ? `<div class="banner ok"><b>🎉 정답! +${fmt(s.gained)}점</b>${fmt(s.elapsed)}초 만에 맞혔어요</div>`
-      : s.myChoice ? `<div class="banner no"><b>😢 아쉬워요</b>정답은 ${s.answer}. ${esc(s.answerText)}</div>`
-      : `<div class="banner no"><b>⏰ 시간 초과</b>정답은 ${s.answer}. ${esc(s.answerText)}</div>`;
-    $app.innerHTML = `<div class="qhead"><span>${qn}</span><span>총 ${fmt(s.score)}점</span></div>${msg}${optsHTML(s,'reveal')}`;
+    const msg = right ? `<div class="banner ok slim"><b>🎉 정답! +${fmt(s.gained)}점 (${fmt(s.elapsed)}초)</b></div>`
+      : s.myChoice ? `<div class="banner no slim"><b>😢 아쉬워요 · 정답 ${s.answer}</b></div>`
+      : `<div class="banner no slim"><b>⏰ 시간 초과 · 정답 ${s.answer}</b></div>`;
+    $app.innerHTML = `<div class="qhead"><span>${qn}</span><span>총 ${fmt(s.score)}점</span></div>
+      <div class="qwrap">${msg}${stageHTML(s, true)}${optsHTML(s,'reveal grid')}</div>`;
+    startStage(s, true);
     if (right && navigator.vibrate) navigator.vibrate([60,40,60]);
   } else if (s.phase === 'ranking') {
     $app.innerHTML = `<div class="center"><p class="sub">${qn} 끝! 현재 순위</p><div class="rank">${s.rank||'-'}위</div>
@@ -161,6 +189,54 @@ function render(s){
       <p class="sub">참여해 주셔서 감사합니다!</p></div>`;
     if (s.rank && s.rank <= 3) confetti();
   }
+}
+
+function stageHTML(s, reveal){
+  const hint = s.hint ? `<div class="hintbar ${reveal ? 'show' : ''}" id="hintbar"><b>💡 힌트</b>${esc(s.hint)}</div>` : '';
+  const wait = !reveal && s.hint ? `<div class="hintwait" id="hintwait">💡 ${s.hintAt}초 뒤 힌트 공개</div>` : '';
+  if (s.type === 'song') {
+    const notes = ['♪','♫','♩','♬','♪','♫'].map((n,i)=>`<span style="left:${8+i*16}%;animation-delay:${i*0.5}s">${n}</span>`).join('');
+    return `<div class="stage"><div class="notes">${notes}</div><div class="clef">🎼</div>${reveal ? `<div class="ansname">🎵 ${esc(s.answerText||'')}</div>` : ''}${wait}${hint}</div>`;
+  }
+  const body = s.hasImage ? `<canvas id="pcv"></canvas>` : `<div class="who">👤</div>`;
+  return `<div class="stage" id="stage">${body}${reveal ? `<div class="ansname">${esc(s.answerText||'')}</div>` : ''}${wait}${hint}</div>`;
+}
+const smallCv = document.createElement('canvas');
+function drawMosaic(cv, im, t, full){
+  if (!im || !im.complete || !im.naturalWidth) return;
+  const box = cv.parentElement.getBoundingClientRect();
+  const ar = im.naturalWidth / im.naturalHeight;
+  let H = Math.floor(box.height), W = Math.floor(H * ar);
+  if (W > box.width) { W = Math.floor(box.width); H = Math.floor(W / ar); }
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(W*dpr)) { cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); cv.style.width = W+'px'; cv.style.height = H+'px'; }
+  const ctx = cv.getContext('2d');
+  if (full) { ctx.imageSmoothingEnabled = true; ctx.drawImage(im, 0, 0, cv.width, cv.height); return; }
+  const blocks = Math.round(5 + Math.pow(t, 2.2) * 55); // 진행 화면과 같은 속도로 선명해짐
+  const sw = Math.max(1, blocks), sh = Math.max(1, Math.round(blocks / ar));
+  smallCv.width = sw; smallCv.height = sh;
+  const sx = smallCv.getContext('2d'); sx.imageSmoothingEnabled = true; sx.drawImage(im, 0, 0, sw, sh);
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(smallCv, 0, 0, sw, sh, 0, 0, cv.width, cv.height);
+}
+function startStage(s, reveal){
+  cancelAnimationFrame(stageRAF);
+  const cv = document.getElementById('pcv');
+  if (cv) {
+    const want = `/img/${s.media}?q=${s.qIndex}`;
+    if (!stageImg || stageImg.dataset.src !== want) { stageImg = new Image(); stageImg.dataset.src = want; stageImg.src = want; }
+  }
+  const tick = () => {
+    const left = Math.max(0, endAt - performance.now());
+    const t = 1 - left / totalMs;
+    if (cv) drawMosaic(cv, stageImg, t, reveal);
+    if (!reveal) {
+      const hb = document.getElementById('hintbar');
+      if (hb && (totalMs - left) / 1000 >= s.hintAt) { hb.classList.add('show'); const w = document.getElementById('hintwait'); if (w) w.remove(); }
+    }
+    if (!reveal && left > 0) stageRAF = requestAnimationFrame(tick);
+    else if (cv && reveal && !(stageImg && stageImg.complete)) stageRAF = requestAnimationFrame(tick);
+  };
+  tick();
 }
 
 function choose(L){
