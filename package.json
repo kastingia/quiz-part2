@@ -1,0 +1,18 @@
+{
+  "name": "quiz-part2",
+  "version": "1.0.0",
+  "description": "2부 노래·인물 스피드 퀴즈 (개인전, 모바일 참여)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "express": "^4.22.3",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
