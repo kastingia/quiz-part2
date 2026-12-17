@@ -352,7 +352,7 @@ function renderLobby() {
       <div class="qrbox"><div class="lead">📱 QR을 찍고 입장!</div><img src="/qr?url=${encodeURIComponent(joinUrl)}" alt="QR"><div class="url">${esc(joinUrl.replace(/^https?:\/\//, ''))}</div></div>
       <div class="lobby-right">
         <div class="big-title">${quizName()} <em>스피드 퀴즈</em></div>
-        <div class="rules"><span class="rule">👤 개인전</span><span class="rule">🎯 ${QS.length}문제</span><span class="rule">⏱ 문제당 10초</span><span class="rule">✅ 정답 5점</span><span class="rule">⚡ 남은 1초당 +0.5점</span><span class="rule">💡 5초에 힌트</span></div>
+        <div class="rules"><span class="rule">👤 개인전</span><span class="rule">🎯 ${QS.length}문제</span><span class="rule">⏱ 문제당 10초</span><span class="rule">✅ 정답 ${st.settings.correctPoints}점</span><span class="rule">⚡ 남은 1초당 +${st.settings.pointsPerSecond}점</span><span class="rule">🏆 만점 ${fmt((st.settings.correctPoints + st.settings.pointsPerSecond * st.settings.seconds) * QS.length)}점</span><span class="rule">💡 ${st.settings.hintAtSecond}초에 힌트</span></div>
         <div class="count" id="cnt"></div>
         <div class="chips" id="chips"></div>
         <div id="mediaBox"></div>
@@ -570,6 +570,7 @@ function renderHiddenIntro() {
     <div class="hid-q" id="hidQ">❓</div>
     <div class="hid-title hidden" id="hidTitle">🪜 히든 게임 · <em>사다리 타기</em></div>
     <div class="hid-rules hidden" id="hidRules">
+      ${st.hidden && st.hidden.bonus ? `<div class="bonus">🎁 모두에게 배팅 자금 <b>+${fmt(st.hidden.bonus)}점</b> 지급!</div>` : ''}
       <div>① 1~4번 줄 중 하나를 고르고, <b>내 점수의 0~100%(올인)</b>를 걸어요</div>
       <div>② 가로줄은 배팅이 끝난 뒤 공개! 결과는 완전히 운이에요</div>
       <div class="pz"><span class="win">1등 +100%</span><span class="win">2등 +50%</span><span class="lose">3등 −50%</span><span class="lose">4등 −100%</span></div>

@@ -10,7 +10,7 @@ const PORT = process.env.PORT || 3000;
 const HOST_KEY = process.env.HOST_KEY || ''; // 설정하면 /host?key=값 으로만 진행 가능
 
 const data = JSON.parse(fs.readFileSync(path.join(__dirname, 'questions.json'), 'utf8'));
-const S = Object.assign({ seconds: 10, correctPoints: 5, pointsPerSecond: 0.5, hintAtSecond: 5, tileGrid: 3, tileEverySec: 2, hiddenGame: true }, data.settings || {});
+const S = Object.assign({ seconds: 10, correctPoints: 5, pointsPerSecond: 0.5, hintAtSecond: 5, tileGrid: 3, tileEverySec: 2, hiddenGame: true, hiddenBonus: 820 }, data.settings || {});
 const QUESTIONS = data.questions;
 const LETTERS = ['A', 'B', 'C', 'D'];
 
@@ -119,11 +119,18 @@ function makeLadder() {
   return { cols: LADDER.cols, rows: LADDER.rows, rungs, map, prizes: shuffle([0, 1, 2, 3]), lineMs: LADDER.lineMs, gapMs: LADDER.gapMs };
 }
 const ladderTotalMs = () => LADDER.cols * (LADDER.lineMs + LADDER.gapMs);
-// 히든 게임에서 얻거나 잃은 점수를 되돌림 (다시 하거나 앞 문제로 돌아갈 때)
+// 히든 게임에서 얻거나 잃은 점수와 배팅 자금(보너스)을 되돌림 (다시 하거나 앞 문제로 돌아갈 때)
 function undoHidden() {
-  for (const p of game.players.values()) { if (p.hiddenGain) p.score = round1(p.score - p.hiddenGain); p.hiddenGain = 0; }
+  for (const p of game.players.values()) {
+    if (p.hiddenGain) p.score = round1(p.score - p.hiddenGain);
+    if (p.hiddenBonus) p.score = Math.max(0, round1(p.score - p.hiddenBonus));
+    p.hiddenGain = 0; p.hiddenBonus = 0;
+  }
   game.hidden = null;
 }
+const BONUS = () => Math.max(0, Number(S.hiddenBonus) || 0);
+// 히든 게임 직전에 모두에게 배팅 자금을 줌
+function giveBonus(p) { if (!p.hiddenBonus && BONUS()) { p.hiddenBonus = BONUS(); p.score = round1(p.score + p.hiddenBonus); } }
 
 function newId() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
 function round1(x) { return Math.round(x * 10) / 10; }
@@ -190,6 +197,7 @@ function hiddenHostView() {
     lineCounts: [0, 1, 2, 3].map(i => bets.filter(x => x.b.line === i).length),
     lineNames: [0, 1, 2, 3].map(i => bets.filter(x => x.b.line === i).map(x => x.p.name)),
     betCount: bets.length,
+    bonus: BONUS(),
     ladder: game.phase === 'hiddenPlay' || game.phase === 'hiddenResult' ? h.ladder : null,
     elapsedMs: h.startedAt ? Date.now() - h.startedAt : 0,
     results: game.phase === 'hiddenResult' ? h.results : null,
@@ -212,6 +220,7 @@ function playerView(p) {
   const h = game.hidden;
   if (h && game.phase.startsWith('hidden')) {
     v.prizes = PRIZES;
+    v.bonus = p.hiddenBonus || 0;
     v.myBet = h.bets[p.id] || null;
     if (game.phase === 'hiddenPlay' || game.phase === 'hiddenResult') { v.ladder = h.ladder; v.elapsedMs = h.startedAt ? Date.now() - h.startedAt : 0; }
     if (game.phase === 'hiddenResult') v.myResult = h.results.find(r => r.id === p.id) || null;
@@ -334,6 +343,8 @@ function startHiddenIntro() {
   clearTimer();
   undoHidden();
   game.hidden = { bets: {}, ladder: null, startedAt: 0, results: null };
+  ranked().forEach(p => { p.prevRank = p.rank; });
+  for (const p of game.players.values()) giveBonus(p);
   game.phase = 'hiddenIntro';
   broadcast();
 }
@@ -382,7 +393,7 @@ function resetGame(keepPlayers) {
     for (const p of game.players.values()) if (p.socketId) io.to(p.socketId).emit('kicked');
     game.players.clear();
   } else {
-    for (const p of game.players.values()) { p.score = 0; p.time = 0; p.answers = {}; p.counted = {}; p.prevRank = null; p.hiddenGain = 0; }
+    for (const p of game.players.values()) { p.score = 0; p.time = 0; p.answers = {}; p.counted = {}; p.prevRank = null; p.hiddenGain = 0; p.hiddenBonus = 0; }
   }
   broadcast();
 }
@@ -429,11 +440,12 @@ io.on('connection', (socket) => {
     let p = wantId && game.players.get(wantId);
     if (!p) {
       if (!name) { ack && ack({ ok: false, error: '이름을 입력해 주세요' }); return; }
-      p = { id: newId(), name, score: 0, time: 0, answers: {}, counted: {}, joinedAt: Date.now(), online: true, socketId: null, prevRank: null, hiddenGain: 0 };
+      p = { id: newId(), name, score: 0, time: 0, answers: {}, counted: {}, joinedAt: Date.now(), online: true, socketId: null, prevRank: null, hiddenGain: 0, hiddenBonus: 0 };
       game.players.set(p.id, p);
     } else if (name) {
       p.name = name;
     }
+    if (game.hidden && ['hiddenIntro', 'hiddenBet'].includes(game.phase)) giveBonus(p);
     p.socketId = socket.id;
     p.online = true;
     playerId = p.id;

@@ -1,5 +1,5 @@
 {
-  "settings": {"seconds": 10, "correctPoints": 5, "pointsPerSecond": 0.5, "hintAtSecond": 5, "tileGrid": 3, "tileEverySec": 2, "hiddenGame": true},
+  "settings": {"seconds": 10, "correctPoints": 50, "pointsPerSecond": 5, "hintAtSecond": 5, "tileGrid": 3, "tileEverySec": 2, "hiddenGame": true, "hiddenBonus": 820},
   "questions": [
     {"type": "song", "media": "q01", "start": 0, "answer": "C", "title": "쿨 - 해변의 여인", "hint": "1997년 · 쿨", "options": ["애상", "아로하", "해변의 여인", "계곡의 남자"]},
     {"type": "person", "media": "q02", "answer": "B", "title": "유재석", "hint": "'무한도전' · '놀면 뭐하니?'", "options": ["강호동", "유재석", "신동엽", "메뚜기 (진짜 곤충)"]},

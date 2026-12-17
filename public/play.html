@@ -206,6 +206,7 @@ function render(s){
     draft = { line: null, pct: 50 };
     $app.innerHTML = `<div class="center"><div class="big-emoji">❓</div><h1>히든 게임 등장!</h1>
       <p class="sub">🪜 사다리 타기<br>줄을 고르고 내 점수를 걸어요<br>1등 +100% · 2등 +50% · 3등 −50% · 4등 −100%</p>
+      ${s.bonus ? `<div class="banner ok" style="width:100%"><b>🎁 배팅 자금 +${fmt(s.bonus)}점!</b>모두에게 똑같이 지급됐어요</div>` : ''}
       <span class="pill">내 점수 ${fmt(s.score)}점</span></div>`;
     if (navigator.vibrate) navigator.vibrate([80,60,80]);
   } else if (s.phase === 'hiddenBet') {
