@@ -26,6 +26,27 @@ app.get('/health', (req, res) => res.send('ok'));
 const MEDIA_DIR = path.join(__dirname, 'media');
 const MEDIA_TOKEN = require('crypto').randomBytes(16).toString('hex');
 const MEDIA_RE = /^[\w\-가-힣]+\.(mp3|m4a|wav|ogg|aac|jpe?g|png|webp|gif)$/i;
+// 저장소에 올린 .zip 파일(맨 위 폴더나 media 폴더)을 서버가 시작할 때 media 폴더로 풀어 둠
+(function unzipMedia() {
+  try {
+    const AdmZip = require('adm-zip');
+    fs.mkdirSync(MEDIA_DIR, { recursive: true });
+    const zips = [];
+    for (const dir of [__dirname, MEDIA_DIR]) {
+      for (const f of fs.readdirSync(dir)) if (/\.zip$/i.test(f)) zips.push(path.join(dir, f));
+    }
+    for (const z of zips) {
+      let n = 0;
+      for (const e of new AdmZip(z).getEntries()) {
+        if (e.isDirectory) continue;
+        const name = path.basename(e.entryName.replace(/\\/g, '/'));
+        if (!MEDIA_RE.test(name)) continue;
+        fs.writeFileSync(path.join(MEDIA_DIR, name), e.getData()); n++;
+      }
+      console.log(`압축 풀기: ${path.basename(z)} → media 폴더에 ${n}개`);
+    }
+  } catch (e) { console.log('압축 풀기 실패:', e.message); }
+})();
 app.get('/media-list', (req, res) => {
   if (req.query.t !== MEDIA_TOKEN) return res.status(403).json([]);
   try { res.json(fs.readdirSync(MEDIA_DIR).filter(f => MEDIA_RE.test(f))); } catch (e) { res.json([]); }
