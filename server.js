@@ -86,7 +86,7 @@ const game = {
 };
 
 // ---------------- 히든 게임: 사다리 타기 (1부 경마와 같은 배팅 규칙) ----------------
-const LADDER = { cols: 4, rows: 10, lineMs: 3200, gapMs: 500 };
+const LADDER = { cols: 4, rows: 10, lineMs: 2100, gapMs: 400 }; // 줄마다 2.1초 + 쉼 0.4초 → 4줄 합계 10초
 const PRIZES = [
   { rate: 1, label: '+100%', place: 1 },
   { rate: 0.5, label: '+50%', place: 2 },
