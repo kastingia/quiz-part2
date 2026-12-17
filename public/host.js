@@ -80,6 +80,7 @@ async function addFiles(files) {
     const key = keyFromName(f.name);
     if (!key || !/^(audio|image)\//.test(f.type)) { skipped.push(f.name); continue; }
     setMedia(key, f, f.name);
+    droppedNow.add(key);
     try { await idbPut(key, { blob: f, name: f.name }); } catch (e) {}
     n++;
   }
@@ -87,22 +88,28 @@ async function addFiles(files) {
   toast(`${n}개 파일을 불러왔어요` + (skipped.length ? ` · 건너뜀: ${skipped.slice(0, 3).join(', ')}` : ''));
   sceneKey = ''; render();
 }
-async function loadBundledMedia() {
+// 서버(저장소 media 폴더)에 있는 음원·사진을 자동으로 불러옴.
+// 예전에 노트북에 저장된 파일보다 서버 파일이 우선이고, 이번에 직접 끌어다 놓은 파일만 서버 파일보다 우선해요.
+const droppedNow = new Set();
+const bundledKeys = new Set();
+let bundledLoaded = false;
+async function loadBundledMedia(token) {
+  if (bundledLoaded || !token) return;
   try {
-    const list = await fetch('/media-list').then(r => r.json());
+    const list = await fetch('/media-list?t=' + token).then(r => r.json());
     let n = 0;
     for (const f of list) {
       const key = keyFromName(f);
-      if (!key || media[key]) continue; // 노트북에서 직접 불러온 파일이 있으면 그걸 우선
-      const blob = await fetch('/media/' + encodeURIComponent(f)).then(r => r.blob());
-      setMedia(key, blob, f); n++;
+      if (!key || droppedNow.has(key)) continue;
+      const blob = await fetch('/pm/' + encodeURIComponent(f) + '?t=' + token).then(r => { if (!r.ok) throw 0; return r.blob(); });
+      setMedia(key, blob, f); bundledKeys.add(key); n++;
     }
-    if (n) { sceneKey = ''; render(); uploadImages(); }
+    bundledLoaded = true;
+    if (n) { sceneKey = ''; render(); uploadImages(true); toast(`서버에서 음원·사진 ${n}개를 불러왔어요`); }
   } catch (e) {}
 }
 (async () => {
-  try { const all = await idbAll(); for (const k in all) setMedia(k, all[k].blob, all[k].name); if (Object.keys(all).length) { sceneKey = ''; render(); uploadImages(); } } catch (e) {}
-  loadBundledMedia();
+  try { const all = await idbAll(); for (const k in all) if (!bundledKeys.has(k)) setMedia(k, all[k].blob, all[k].name); if (Object.keys(all).length) { sceneKey = ''; render(); uploadImages(); } } catch (e) {}
 })();
 $('fileIn').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
 
@@ -139,6 +146,7 @@ function hello() {
     if (!res || !res.ok) { screen.innerHTML = `<div class="ready"><div class="label">🔒</div><div class="press">진행용 주소가 맞는지 확인해 주세요 (/host?key=…)</div></div>`; return; }
     QS = res.questions || [];
     hostOk = true;
+    loadBundledMedia(res.mediaToken);
     sentImages.clear(); uploadImages(true); // 서버가 다시 시작됐을 수 있으니 매번 다시 보냄
     $('gotoSel').innerHTML = QS.map((q, i) => `<option value="${i}">Q${i + 1} · ${TYPE[q.type]?.icon || ''} ${esc(q.title || '')}</option>`).join('');
   });

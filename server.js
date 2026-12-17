@@ -22,10 +22,18 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/host', (req, res) => res.sendFile(path.join(__dirname, 'public', 'host.html')));
 app.get('/play', (req, res) => res.sendFile(path.join(__dirname, 'public', 'play.html')));
 app.get('/health', (req, res) => res.send('ok'));
-// 저장소의 public/media 폴더에 넣어 둔 음원·사진 목록 (진행 화면이 자동으로 불러옴)
+// 저장소의 media 폴더에 넣어 둔 음원·사진 (진행 화면만 받을 수 있음 → 참가자가 정답 파일을 미리 못 봄)
+const MEDIA_DIR = path.join(__dirname, 'media');
+const MEDIA_TOKEN = require('crypto').randomBytes(16).toString('hex');
+const MEDIA_RE = /^[\w\-가-힣]+\.(mp3|m4a|wav|ogg|aac|jpe?g|png|webp|gif)$/i;
 app.get('/media-list', (req, res) => {
-  try { res.json(fs.readdirSync(path.join(__dirname, 'public', 'media')).filter(f => /\.(mp3|m4a|wav|ogg|aac|jpe?g|png|webp|gif)$/i.test(f))); }
-  catch (e) { res.json([]); }
+  if (req.query.t !== MEDIA_TOKEN) return res.status(403).json([]);
+  try { res.json(fs.readdirSync(MEDIA_DIR).filter(f => MEDIA_RE.test(f))); } catch (e) { res.json([]); }
+});
+app.get('/pm/:file', (req, res) => {
+  const f = req.params.file;
+  if (req.query.t !== MEDIA_TOKEN || !MEDIA_RE.test(f)) return res.status(404).end();
+  res.set('Cache-Control', 'no-store').sendFile(path.join(MEDIA_DIR, f), (err) => { if (err && !res.headersSent) res.status(404).end(); });
 });
 app.get('/qr', async (req, res) => {
   const url = String(req.query.url || '').slice(0, 300);
@@ -253,7 +261,7 @@ io.on('connection', (socket) => {
     if (HOST_KEY && (!msg || msg.key !== HOST_KEY)) { ack && ack({ ok: false }); return; }
     role = 'host';
     socket.join('host');
-    ack && ack({ ok: true, questions: QUESTIONS.map(q => ({ type: q.type, media: q.media, title: q.title })) });
+    ack && ack({ ok: true, mediaToken: MEDIA_TOKEN, questions: QUESTIONS.map(q => ({ type: q.type, media: q.media, title: q.title })) });
     socket.emit('state', hostView());
   });
 
