@@ -228,11 +228,11 @@ function render(s){
       <span class="pill">총 ${fmt(s.score)}점</span><p class="sub">곧 최종 결과가 발표돼요!</p></div>`;
     if (did && r.gain > 0) confetti();
   } else if (s.phase === 'final') {
-    const medal = ['','🥇','🥈','🥉'][s.rank] || '🏁';
+    const medal = ['','🥇','🥈','🥉','🏅','🏅'][s.rank] || '🏁';
     $app.innerHTML = `<div class="center"><div class="big-emoji">${medal}</div><p class="sub">최종 순위</p>
       <div class="rank">${s.rank||'-'}위</div><span class="pill">${s.playerCount}명 중 · 총 ${fmt(s.score)}점</span>
       <p class="sub">참여해 주셔서 감사합니다!</p></div>`;
-    if (s.rank && s.rank <= 3) confetti();
+    if (s.rank && s.rank <= 5) confetti();
   }
 }
 

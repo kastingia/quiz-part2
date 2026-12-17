@@ -161,7 +161,7 @@ socket.on('state', (s) => { st = s; render(); });
 // ---------------- 조작 ----------------
 function next() {
   if (!st) return;
-  if (st.phase === 'final') { if (finalStep < 4) { finalStep++; renderFinal(); } return; }
+  if (st.phase === 'final') { if (finalStep < 6) { finalStep++; renderFinal(); } return; }
   socket.emit('host:next');
 }
 $('nextBtn').onclick = next;
@@ -533,30 +533,28 @@ function renderRanking() {
 function renderFinal() {
   const P = st.players;
   const pod = (n) => { const p = P.filter(x => x.rank === n); return p.length ? p : null; };
-  const names = (arr) => arr ? arr.map(p => esc(p.name)).join(', ') : '-';
+  // 동점자가 많으면 3명까지만 이름을 쓰고 나머지는 '외 N명'
+  const names = (arr) => !arr ? '-' : arr.slice(0, 3).map(p => esc(p.name)).join(', ') + (arr.length > 3 ? ` 외 ${arr.length - 3}명` : '');
   const pts = (arr) => arr ? fmt(arr[0].score) + '점' : '';
-  const [p1, p2, p3] = [pod(1), pod(2), pod(3)];
+  // 시상대 배치(왼쪽→오른쪽): 4위 · 2위 · 1위 · 3위 · 5위
+  const block = (n) => { const a = pod(n); return `<div class="pod p${n}" id="pod${n}"><div class="who">${names(a)}</div><div class="pts">${pts(a)}</div><div class="block">${n}</div></div>`; };
   if (!$('finalRoot')) {
     screen.innerHTML = `<div id="finalRoot" style="flex:1;display:flex;flex-direction:column">
-      <div class="final-title">🎉 최종 결과</div>
-      <div class="podium">
-        <div class="pod p2" id="pod2"><div class="who">${names(p2)}</div><div class="pts">${pts(p2)}</div><div class="block">2</div></div>
-        <div class="pod p1" id="pod1"><div class="who">${names(p1)}</div><div class="pts">${pts(p1)}</div><div class="block">1</div></div>
-        <div class="pod p3" id="pod3"><div class="who">${names(p3)}</div><div class="pts">${pts(p3)}</div><div class="block">3</div></div>
-      </div>
+      <div class="final-title">🎉 최종 결과 TOP 5</div>
+      <div class="podium">${[4, 2, 1, 3, 5].map(block).join('')}</div>
       <div id="restList" class="hidden" style="text-align:center;color:var(--mute);font-weight:700;font-size:calc(var(--u)*1.7);line-height:1.8"></div>
-      <div id="finalTip" style="text-align:center;color:var(--mute);font-weight:700">Space를 누를 때마다 3위 → 2위 → 1위 순서로 발표돼요</div></div>`;
+      <div id="finalTip" style="text-align:center;color:var(--mute);font-weight:700">Space를 누를 때마다 5위 → 4위 → 3위 → 2위 → 1위 순서로 발표돼요</div></div>`;
   }
-  if (finalStep >= 1) { $('pod3').classList.add('show'); }
-  if (finalStep >= 2) { $('pod2').classList.add('show'); }
-  if (finalStep >= 3) { $('pod1').classList.add('show'); $('finalTip').classList.add('hidden'); }
+  // 발표 순서: 1번 누르면 5위, … 5번 누르면 1위, 6번 누르면 6위 이하 명단
+  for (let k = 1; k <= 5; k++) if (finalStep >= k) $('pod' + (6 - k)).classList.add('show');
+  if (finalStep >= 5) $('finalTip').classList.add('hidden');
   if (renderFinal.lastStep !== finalStep) {
-    if (finalStep === 1 || finalStep === 2) beep(660, 0.3, 0.15, 'triangle');
-    if (finalStep === 3) { fanfare(); confetti(); }
+    if (finalStep >= 1 && finalStep <= 4) beep(520 + finalStep * 70, 0.3, 0.15, 'triangle');
+    if (finalStep === 5) { fanfare(); confetti(); }
     renderFinal.lastStep = finalStep;
   }
-  if (finalStep >= 4) {
-    const rest = P.filter(p => p.rank > 3).map(p => `${p.rank}위 ${esc(p.name)} (${fmt(p.score)})`);
+  if (finalStep >= 6) {
+    const rest = P.filter(p => p.rank > 5).map(p => `${p.rank}위 ${esc(p.name)} (${fmt(p.score)})`);
     const el = $('restList'); el.classList.remove('hidden'); el.innerHTML = rest.join(' · ') || '';
   }
 }
