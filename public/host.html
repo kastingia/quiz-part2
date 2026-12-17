@@ -53,6 +53,38 @@
   .media .cell { border-radius:8px; padding:6px 0; text-align:center; font-size:calc(var(--u)*1.2); font-weight:700; background:#3a1f2c; color:#ffb3b3; }
   .media .cell.ok { background:#163a2a; color:#8ff0bd; }
   .media.drag { border-color:var(--gold); background:#2a2350; }
+  .media .cell.short { background:#4a3a10; color:#ffd98a; }
+  .media .mwarn { margin-top:8px; color:#ffd98a; font-weight:700; font-size:calc(var(--u)*1.3); }
+  .media .mbgm { margin-top:8px; color:var(--mute); font-weight:600; font-size:calc(var(--u)*1.3); }
+  .media .mbgm b { color:#fff; }
+
+  /* 히든 게임 */
+  .hid-intro { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:calc(var(--u)*2); text-align:center; }
+  .hid-q { font-size:calc(var(--u)*13); line-height:1; animation:pulse .6s ease infinite alternate; }
+  .hid-q.spin { animation:spinq .8s ease; }
+  @keyframes spinq { from { transform:rotateY(0) scale(1) } 50% { transform:rotateY(180deg) scale(1.4) } to { transform:rotateY(360deg) scale(1) } }
+  .hid-title { font-size:calc(var(--u)*6); font-weight:900; animation:pop .5s ease; }
+  .hid-title em { font-style:normal; color:var(--gold); }
+  .hid-rules { display:flex; flex-direction:column; gap:calc(var(--u)*1); font-size:calc(var(--u)*2.2); font-weight:700; animation:pop .5s ease; }
+  .hid-rules b { color:var(--gold); }
+  .hid-rules .pz { display:flex; gap:calc(var(--u)*1); justify-content:center; margin-top:calc(var(--u)*.5); }
+  .hid-rules .pz span { padding:calc(var(--u)*.7) calc(var(--u)*1.5); border-radius:999px; font-weight:900; }
+  .hid-rules .win { background:#1f6f4a; } .hid-rules .lose { background:#5b2330; }
+  .hid-rules .sub { color:var(--mute); font-size:.8em; }
+  .hid-wrap { flex:1; min-height:0; display:grid; grid-template-columns:1fr calc(var(--u)*34); gap:calc(var(--u)*2.5); }
+  .hid-left { display:flex; flex-direction:column; min-height:0; gap:calc(var(--u)*1); }
+  .hid-head { text-align:center; font-size:calc(var(--u)*2.6); font-weight:900; min-height:1.3em; }
+  .ladder-box { flex:1; min-height:0; display:flex; }
+  .ladder-svg { width:100%; height:100%; }
+  .ladder-pop { animation:pop .45s ease; transform-box:fill-box; transform-origin:center; }
+  .hid-side { overflow:auto; }
+  .lrow { display:flex; align-items:center; gap:calc(var(--u)*1); font-size:calc(var(--u)*1.7); font-weight:700; padding:calc(var(--u)*.6) 0; border-bottom:1px solid var(--line); }
+  .lrow .nm { flex:1; color:var(--mute); font-size:.85em; line-height:1.35; }
+  .dot { flex:none; width:1.8em; height:1.8em; border-radius:50%; display:grid; place-items:center; font-weight:900; color:#fff; }
+  .hres-grid { display:grid; grid-template-columns:1fr 1fr; gap:calc(var(--u)*.8); overflow:auto; min-height:0; }
+  .hres { display:flex; align-items:center; gap:calc(var(--u)*1); background:var(--card); border:1px solid var(--line); border-radius:14px; padding:calc(var(--u)*.7) calc(var(--u)*1.4); font-size:calc(var(--u)*1.9); font-weight:800; animation:slide .45s ease both; }
+  .hres .nm { flex:1; } .hres .d { color:var(--mute); font-size:.75em; }
+  .hres.up b { color:#5be49b; } .hres.down b { color:#ff7d7d; }
 
   /* 문제 */
   .qbar { display:flex; align-items:center; gap:calc(var(--u)*2); }
@@ -164,10 +196,12 @@
   <button class="tbtn" id="mediaClearBtn">🗑 불러온 음원·사진 모두 지우기</button>
   <button class="tbtn" id="fsBtn">전체 화면 (F)</button>
   <button class="tbtn" id="muteBtn">효과음 끄기 (M)</button>
+  <button class="tbtn" id="bgmBtn">🎻 인물 퀴즈 배경음악 끄기 (B)</button>
+  <button class="tbtn" id="hiddenBtn">🪜 히든 게임(사다리)으로 바로 가기</button>
   <button class="tbtn" id="finalBtn">최종 결과로 바로 가기</button>
   <button class="tbtn" id="resetScoreBtn">점수만 초기화 (참가자 유지)</button>
   <button class="tbtn" id="resetAllBtn" style="color:#ff9a9a">전체 초기화 (참가자 퇴장)</button>
-  <div style="font-size:12px;color:var(--mute);line-height:1.5">단축키: Space/→ 다음 · F 전체화면 · M 효과음</div>
+  <div style="font-size:12px;color:var(--mute);line-height:1.5">단축키: Space/→ 다음 · F 전체화면 · M 효과음 · B 배경음악</div>
 </div>
 <input type="file" id="fileIn" multiple accept="audio/*,image/*" class="hidden">
 <div id="screen"></div>
@@ -175,6 +209,7 @@
 <div id="toast" class="hidden"></div>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/tiles.js"></script>
+<script src="/ladder.js"></script>
 <script src="/host.js"></script>
 </body>
 </html>

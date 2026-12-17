@@ -63,6 +63,20 @@
   .opts.grid .opt { flex-direction:column; align-items:flex-start; justify-content:space-between; gap:8px; min-height:92px; font-size:17px; padding:12px; }
   .opts.grid .opt .L { width:32px; height:32px; border-radius:10px; font-size:16px; }
   .banner.slim { padding:10px; } .banner.slim b { font-size:20px; margin:0; }
+  /* 히든 사다리 */
+  .lines { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .line { aspect-ratio:1; border-radius:18px; font-size:34px; font-weight:900; color:#fff; box-shadow:0 6px 0 rgba(0,0,0,.25); opacity:.55; }
+  .line.on { opacity:1; outline:4px solid #fff; transform:scale(1.04); }
+  .pcts { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; }
+  .pct { padding:12px 0; border-radius:12px; background:var(--card); color:#fff; font-weight:800; font-size:16px; }
+  .pct.on { background:var(--gold); color:#1b1530; }
+  input[type=range] { padding:0; border:0; background:none; accent-color:var(--gold); height:34px; }
+  .betsum { text-align:center; font-size:18px; font-weight:800; }
+  .betsum b { color:var(--gold); font-size:26px; }
+  .lbox { flex:1; min-height:240px; display:flex; }
+  .ladder-svg { width:100%; height:100%; }
+  .ladder-pop { animation:lpop .45s ease; transform-box:fill-box; transform-origin:center; }
+  @keyframes lpop { from { transform:scale(.6); opacity:0 } to { transform:scale(1); opacity:1 } }
   .conn { position:fixed; bottom:0; left:0; right:0; text-align:center; padding:6px; font-size:13px; background:#5b2330; }
   .confetti { position:fixed; inset:0; pointer-events:none; overflow:hidden; }
   .confetti i { position:absolute; top:-20px; width:10px; height:16px; animation:fall linear forwards; }
@@ -75,6 +89,7 @@
 <div class="conn hidden" id="conn">연결이 끊겼어요. 다시 연결하는 중…</div>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/tiles.js"></script>
+<script src="/ladder.js"></script>
 <script>
 const LET = ['A','B','C','D'];
 const TYPE = { song:{ icon:'🎵', label:'노래 퀴즈', tip:'노래를 잘 들어보세요!' }, person:{ icon:'👤', label:'인물 퀴즈', tip:'화면의 사진을 잘 보세요!' } };
@@ -83,6 +98,8 @@ const socket = io({ transports:['websocket','polling'] });
 let me = { id: localStorage.getItem('quiz2_id'), name: localStorage.getItem('quiz2_name') || '' };
 let st = null, endAt = 0, timerRAF = 0, lastKey = '', pending = false, totalMs = 10000;
 let stageImg = null, stageRAF = 0;
+let draft = { line: null, pct: 50 }, stopLad = null;
+const LCOL = ['#e5484d','#3e63dd','#f5a524','#30a46c'];
 
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function fmt(n){ return (Math.round(n*10)/10).toString(); }
@@ -144,9 +161,10 @@ function optsHTML(s, cls){
 
 function render(s){
   st = s; header(s);
-  const key = [s.phase, s.qIndex, s.myChoice, s.phase==='reveal'?s.gained:'', s.hasImage?1:0].join('|');
+  const key = [s.phase, s.qIndex, s.myChoice, s.phase==='reveal'?s.gained:'', s.hasImage?1:0, s.phase==='hiddenBet'?JSON.stringify(s.myBet)+s.score:''].join('|');
   if (key === lastKey && s.phase !== 'lobby') return; // 같은 화면이면 다시 그리지 않음
   lastKey = key;
+  if (stopLad) { stopLad(); stopLad = null; }
   const T = TYPE[s.type] || {};
   const qn = `Q${s.qIndex+1} / ${s.total}`;
 
@@ -184,6 +202,30 @@ function render(s){
   } else if (s.phase === 'ranking') {
     $app.innerHTML = `<div class="center"><p class="sub">${qn} 끝! 현재 순위</p><div class="rank">${s.rank||'-'}위</div>
       <span class="pill">${s.playerCount}명 중 · 총 ${fmt(s.score)}점</span><p class="sub">큰 화면에서 순위를 확인하세요</p></div>`;
+  } else if (s.phase === 'hiddenIntro') {
+    draft = { line: null, pct: 50 };
+    $app.innerHTML = `<div class="center"><div class="big-emoji">❓</div><h1>히든 게임 등장!</h1>
+      <p class="sub">🪜 사다리 타기<br>줄을 고르고 내 점수를 걸어요<br>1등 +100% · 2등 +50% · 3등 −50% · 4등 −100%</p>
+      <span class="pill">내 점수 ${fmt(s.score)}점</span></div>`;
+    if (navigator.vibrate) navigator.vibrate([80,60,80]);
+  } else if (s.phase === 'hiddenBet') {
+    if (s.myBet) draft = { line: s.myBet.line, pct: s.myBet.pct };
+    renderBet(s);
+  } else if (s.phase === 'hiddenPlay') {
+    const b = s.myBet && s.myBet.pct > 0 ? s.myBet : null;
+    $app.innerHTML = `<div class="qhead"><span>🪜 사다리 타기</span><span>${b ? `${b.line+1}번 줄 · ${b.pct}% (${fmt(b.amount)}점)` : '배팅 안 함'}</span></div>
+      <div class="lbox" id="lbox"></div>
+      <div class="banner wait slim" id="lmsg"><b>${b ? `내 줄은 <span style="color:${LCOL[b.line]}">${b.line+1}번</span>! 두근두근…` : '구경 중이에요 👀'}</b></div>`;
+    stopLad = drawLadder(document.getElementById('lbox'), s.ladder, { prizes: s.prizes, elapsedMs: s.elapsedMs, mine: b ? b.line : null, compact: true,
+      onArrive: (i, pr) => { if (b && i === b.line) { document.getElementById('lmsg').innerHTML = `<b>${pr.place}등 ${pr.label} ${pr.rate > 0 ? '🎉' : '😱'}</b>`; document.getElementById('lmsg').className = 'banner slim ' + (pr.rate > 0 ? 'ok' : 'no'); if (navigator.vibrate) navigator.vibrate(pr.rate > 0 ? [60,40,60,40,120] : 300); } } });
+  } else if (s.phase === 'hiddenResult') {
+    const r = s.myResult;
+    const did = r && r.bet > 0;
+    $app.innerHTML = `<div class="center"><div class="big-emoji">${did ? (r.gain > 0 ? '🎉' : '😱') : '🪜'}</div>
+      <h1>${did ? `${r.place}등 ${r.label}` : '배팅 안 함'}</h1>
+      ${did ? `<div class="rank" style="color:${r.gain > 0 ? '#5be49b' : '#ff7d7d'}">${r.gain > 0 ? '+' : ''}${fmt(r.gain)}점</div>` : ''}
+      <span class="pill">총 ${fmt(s.score)}점</span><p class="sub">곧 최종 결과가 발표돼요!</p></div>`;
+    if (did && r.gain > 0) confetti();
   } else if (s.phase === 'final') {
     const medal = ['','🥇','🥈','🥉'][s.rank] || '🏁';
     $app.innerHTML = `<div class="center"><div class="big-emoji">${medal}</div><p class="sub">최종 순위</p>
@@ -222,6 +264,28 @@ function startStage(s, reveal){
     else if (cv && reveal && !(stageImg && stageImg.complete)) stageRAF = requestAnimationFrame(tick);
   };
   tick();
+}
+
+function renderBet(s){
+  const amt = Math.round(s.score * draft.pct / 10) / 10;
+  const saved = s.myBet && s.myBet.line === draft.line && s.myBet.pct === draft.pct;
+  $app.innerHTML = `<div class="qhead"><span>🪜 히든 게임 · 사다리</span><span>내 점수 ${fmt(s.score)}점</span></div>
+    <p class="sub" style="text-align:center">① 줄을 골라요</p>
+    <div class="lines">${[0,1,2,3].map(i => `<button class="line ${draft.line===i?'on':''}" data-i="${i}" style="background:${LCOL[i]}">${i+1}</button>`).join('')}</div>
+    <p class="sub" style="text-align:center">② 걸 점수 (내 점수의 %)</p>
+    <div class="pcts">${[0,25,50,75,100].map(v => `<button class="pct ${draft.pct===v?'on':''}" data-v="${v}">${v===100?'올인':v+'%'}</button>`).join('')}</div>
+    <input type="range" id="rng" min="0" max="100" step="5" value="${draft.pct}">
+    <div class="betsum" id="bsum">${draft.pct}% → <b>${fmt(amt)}점</b> 걸기</div>
+    <p class="sub" style="text-align:center;font-size:14px">1등 +100% · 2등 +50% · 3등 −50% · 4등 −100%</p>
+    <button class="btn" id="betgo" ${draft.line==null?'disabled':''}>${draft.line==null ? '줄을 먼저 골라 주세요' : saved ? '✅ 배팅 완료 (바꾸려면 다시 고르기)' : `${draft.line+1}번 줄에 ${draft.pct}% 걸기`}</button>`;
+  document.querySelectorAll('.line').forEach(b => b.onclick = () => { draft.line = Number(b.dataset.i); if (navigator.vibrate) navigator.vibrate(20); renderBet(st); });
+  document.querySelectorAll('.pct').forEach(b => b.onclick = () => { draft.pct = Number(b.dataset.v); renderBet(st); });
+  const rng = document.getElementById('rng');
+  rng.oninput = () => { draft.pct = Number(rng.value); const a = Math.round(st.score * draft.pct / 10) / 10; document.getElementById('bsum').innerHTML = `${draft.pct}% → <b>${fmt(a)}점</b> 걸기`; document.querySelectorAll('.pct').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === draft.pct)); const g = document.getElementById('betgo'); if (draft.line != null) g.textContent = `${draft.line+1}번 줄에 ${draft.pct}% 걸기`; };
+  document.getElementById('betgo').onclick = () => {
+    if (draft.line == null) return;
+    socket.emit('hidden:bet', { line: draft.line, pct: draft.pct }, res => { if (!res || !res.ok) alert('배팅이 마감됐어요'); });
+  };
 }
 
 function choose(L){

@@ -60,6 +60,7 @@ async function idbAll() {
 async function idbClear() { const db = await idb(); return new Promise((res) => { const tx = db.transaction('files', 'readwrite'); tx.objectStore('files').clear(); tx.oncomplete = res; }); }
 
 function keyFromName(name) {
+  if (/bgm|배경/i.test(name)) return 'bgm'; // 인물 퀴즈 배경음악 (예: bgm.mp3, 배경음악.mp3)
   const m = name.match(/(\d+)/);
   if (!m) return null;
   // '정답'이 들어간 파일(예: q02_정답.mp3)은 정답 공개 때 트는 음원
@@ -71,6 +72,8 @@ function setMedia(key, blob, name) {
   const kind = (blob.type || '').startsWith('image') ? 'image' : 'audio';
   media[key] = { url: URL.createObjectURL(blob), kind, name };
   if (audioKey === key) { audio = null; audioKey = ''; }
+  if (key === 'bgm') resetBgmFile();
+  if (kind === 'audio') measureDuration(key);
   if (imgKey === key) { img = null; imgKey = ''; }
   sentImages.delete(key);
 }
@@ -174,6 +177,8 @@ $('mediaClearBtn').onclick = async () => {
   toast('모두 지웠어요. 새 파일을 불러와 주세요'); sceneKey = ''; render();
 };
 $('fsBtn').onclick = toggleFS;
+$('bgmBtn').onclick = toggleBgm;
+$('hiddenBtn').onclick = () => { $('menu').classList.remove('open'); if (confirm('히든 게임(사다리 타기)으로 바로 갈까요? 이미 했다면 그 점수를 되돌리고 다시 해요.')) socket.emit('host:hidden'); };
 $('muteBtn').onclick = toggleMute;
 $('finalBtn').onclick = () => { if (confirm('남은 문제를 건너뛰고 최종 결과로 갈까요?')) socket.emit('host:final'); $('menu').classList.remove('open'); };
 $('resetScoreBtn').onclick = () => { if (confirm('참가자는 그대로 두고 점수만 0으로 돌릴까요?')) socket.emit('host:reset', { keepPlayers: true }); $('menu').classList.remove('open'); };
@@ -185,6 +190,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Space' || e.key === 'ArrowRight' || e.key === 'Enter' || e.key === 'PageDown') { e.preventDefault(); next(); }
   else if (e.key === 'f' || e.key === 'F') toggleFS();
   else if (e.key === 'm' || e.key === 'M') toggleMute();
+  else if (e.key === 'b' || e.key === 'B') toggleBgm();
 });
 document.addEventListener('click', (e) => { if (!$('menu').contains(e.target) && e.target !== $('menuBtn')) $('menu').classList.remove('open'); });
 
@@ -211,22 +217,111 @@ let revealAudio = null;
 function stopAllAudio() { if (audio && !audio.paused) fadeOut(audio, 400); if (revealAudio && !revealAudio.paused) fadeOut(revealAudio, 400); }
 
 
+// ---------------- 음원 길이 확인 (10초보다 짧은 노래 경고) ----------------
+const durations = {}; // 'q01' -> 초
+function measureDuration(key) {
+  const m = media[key]; if (!m) return;
+  const a = new Audio(); a.preload = 'metadata';
+  a.onloadedmetadata = () => { if (media[key] === m) { durations[key] = a.duration; if (st && st.phase === 'lobby') { const b = $('mediaBox'); if (b) { b.innerHTML = mediaGrid(); bindDrop(); } } } };
+  a.src = m.url;
+}
+function shortSongs() {
+  const out = [];
+  QS.forEach((q, i) => {
+    if (q.type !== 'song' || durations[q.media] == null) return;
+    const playable = durations[q.media] - (q.start || 0);
+    if (playable < (st ? st.settings.seconds : 10) - 0.3) out.push({ i, key: q.media, sec: Math.max(0, playable) });
+  });
+  return out;
+}
+
+// ---------------- 인물 퀴즈 배경음악 ----------------
+// bgm.mp3(이름에 bgm 또는 '배경')를 불러오면 그 파일을, 없으면 바흐 '평균율 1권 전주곡 C장조'를 브라우저에서 직접 연주해요.
+let bgmOn = true, bgmPlaying = false;
+let bgmAudio = null;
+const BGM_VOL = 0.35;      // 파일 배경음악 크기
+const SYN_VOL = 0.09;      // 직접 연주 크기
+const PRELUDE = [ // 마디마다 5음 (아래→위). 음형: 1 2 3 4 5 3 4 5 를 두 번
+  'C3 E3 G3 C4 E4', 'C3 D3 A3 D4 F4', 'B2 D3 G3 D4 F4', 'C3 E3 G3 C4 E4',
+  'C3 E3 A3 E4 A4', 'C3 D3 F#3 A3 D4', 'B2 D3 G3 D4 G4', 'B2 C3 E3 G3 C4',
+  'A2 C3 E3 G3 C4', 'D2 A2 D3 F#3 C4', 'G2 B2 D3 G3 B3', 'G2 Bb2 E3 G3 C#4',
+  'F2 A2 D3 A3 D4', 'F2 Ab2 D3 F3 B3', 'E2 G2 C3 G3 C4', 'E2 F2 A2 C3 F3',
+  'D2 F2 A2 C3 F3', 'G1 D2 G2 B2 F3', 'C2 E2 G2 C3 E3',
+].map(bar => bar.split(' ').map(n => { const m = n.match(/^([A-G])(#|b)?(-?\d)$/); return 440 * Math.pow(2, ({ C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + 12 * (Number(m[3]) + 1) - 69) / 12); }));
+const SIXTEENTH = 0.22;
+const syn = { step: 0, next: 0, timer: null, out: null };
+function resetBgmFile() { if (bgmAudio) { bgmAudio.pause(); bgmAudio = null; } }
+function synNote(freq, t) {
+  const o1 = actx.createOscillator(), o2 = actx.createOscillator(), g = actx.createGain();
+  o1.type = 'triangle'; o2.type = 'sine'; o1.frequency.value = freq; o2.frequency.value = freq * 2;
+  const g2 = actx.createGain(); g2.gain.value = 0.25;
+  o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(syn.out);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+  o1.start(t); o2.start(t); o1.stop(t + 1.9); o2.stop(t + 1.9);
+}
+function synSchedule() {
+  while (syn.next < actx.currentTime + 0.3) {
+    const bar = PRELUDE[Math.floor(syn.step / 16) % PRELUDE.length];
+    const idx = [0, 1, 2, 3, 4, 2, 3, 4][syn.step % 8];
+    synNote(bar[idx], syn.next);
+    syn.next += SIXTEENTH; syn.step++;
+  }
+}
+function startBgm() {
+  if (!bgmOn || bgmPlaying) return;
+  const m = media.bgm;
+  if (m && m.kind === 'audio') {
+    if (!bgmAudio) { bgmAudio = new Audio(m.url); bgmAudio.loop = true; }
+    bgmAudio.volume = BGM_VOL; bgmAudio.play().catch(() => {}); // 지난번 멈춘 곳부터 이어서
+    bgmPlaying = true; return;
+  }
+  if (!actx) return;
+  if (!syn.out) { const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; syn.out = actx.createGain(); syn.out.connect(lp); lp.connect(actx.destination); }
+  syn.out.gain.cancelScheduledValues(actx.currentTime);
+  syn.out.gain.setValueAtTime(0.0001, actx.currentTime); syn.out.gain.exponentialRampToValueAtTime(SYN_VOL, actx.currentTime + 0.8);
+  syn.next = actx.currentTime + 0.05;
+  synSchedule(); syn.timer = setInterval(synSchedule, 80);
+  bgmPlaying = true;
+}
+function stopBgm(ms = 900) {
+  if (!bgmPlaying) return;
+  bgmPlaying = false;
+  if (bgmAudio && !bgmAudio.paused) { const a = bgmAudio; const v0 = a.volume, t0 = performance.now(); const step = () => { const k = (performance.now() - t0) / ms; if (k >= 1 || bgmPlaying) { if (!bgmPlaying) a.pause(); return; } a.volume = Math.max(0, v0 * (1 - k)); requestAnimationFrame(step); }; step(); }
+  if (syn.timer) {
+    clearInterval(syn.timer); syn.timer = null;
+    const t = actx.currentTime; syn.out.gain.cancelScheduledValues(t); syn.out.gain.setValueAtTime(syn.out.gain.value || SYN_VOL, t); syn.out.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+  }
+}
+function toggleBgm() {
+  bgmOn = !bgmOn;
+  $('bgmBtn').textContent = bgmOn ? '🎻 인물 퀴즈 배경음악 끄기 (B)' : '🎻 인물 퀴즈 배경음악 켜기 (B)';
+  toast(bgmOn ? '인물 퀴즈 배경음악 켜짐' : '인물 퀴즈 배경음악 꺼짐');
+  if (!bgmOn) stopBgm(400);
+  else if (st && st.phase === 'question' && st.question && st.question.type === 'person') startBgm();
+}
+
 // ---------------- 그리기 ----------------
 function render() {
   if (!st) return;
   $('pc').textContent = `참가 ${st.onlineCount}/${st.playerCount}명`;
   $('prog').textContent = st.qIndex >= 0 && st.phase !== 'lobby' && st.phase !== 'final' ? `Q${st.qIndex + 1} / ${st.total}` : '';
-  $('nextBtn').textContent = { lobby: '게임 시작 ▶', ready: '문제 시작 ▶', question: '바로 마감 ■', reveal: '순위 보기 ▶', ranking: st.qIndex + 1 >= st.total ? '최종 결과 ▶' : '다음 문제 ▶', final: '발표 ▶' }[st.phase] || '다음 ▶';
+  $('nextBtn').textContent = { lobby: '게임 시작 ▶', ready: '문제 시작 ▶', question: '바로 마감 ■', reveal: '순위 보기 ▶', ranking: st.qIndex + 1 >= st.total ? (st.hiddenEnabled ? '❓ 다음 ▶' : '최종 결과 ▶') : '다음 문제 ▶', hiddenIntro: '배팅 시작 ▶', hiddenBet: '배팅 마감 · 사다리 타기 ▶', hiddenPlay: '결과 바로 보기 ▶', hiddenResult: '최종 결과 ▶', final: '발표 ▶' }[st.phase] || '다음 ▶';
+  if (st.phase.startsWith('hidden')) $('prog').textContent = '❓ 히든 게임';
 
   const key = st.phase + '|' + st.qIndex;
   const changed = key !== sceneKey;
-  if (changed) { sceneKey = key; cancelAnimationFrame(raf); }
+  if (changed) { sceneKey = key; cancelAnimationFrame(raf); if (stopLadder) { stopLadder(); stopLadder = null; } }
+  if (changed && !(st.phase === 'question' && st.question && st.question.type === 'person')) stopBgm();
 
   if (st.phase === 'lobby') return renderLobby();
   if (st.phase === 'ready') return changed && renderReady();
   if (st.phase === 'question') { if (changed) renderQuestion(); else updateAnswered(); return; }
   if (st.phase === 'reveal') { if (changed) renderReveal(); return; }
   if (st.phase === 'ranking') { if (changed) renderRanking(); return; }
+  if (st.phase === 'hiddenIntro') { if (changed) renderHiddenIntro(); return; }
+  if (st.phase === 'hiddenBet') { renderHiddenBet(changed); return; }
+  if (st.phase === 'hiddenPlay') { if (changed) renderHiddenPlay(); return; }
+  if (st.phase === 'hiddenResult') { if (changed) renderHiddenResult(); return; }
   if (st.phase === 'final') { if (changed) { finalStep = 0; renderFinal.lastStep = 0; stopAllAudio(); } renderFinal(); }
 }
 
@@ -241,7 +336,9 @@ function mediaGrid() {
   return `<div class="media" id="dropzone">
     <div class="row"><b>🎵 음원 · 👤 사진</b><span style="color:var(--mute)">${ok}/${QS.length}개 준비됨 · 파일 이름에 번호만 있으면 돼요 (예: q01.mp3, 2.jpg)</span>
       <button class="tbtn" id="pick">파일 선택</button></div>
-    <div class="grid">${QS.map((q, i) => `<div class="cell ${media[q.media] ? 'ok' : ''}" title="${esc(q.title)}">${TYPE[q.type]?.icon || ''}${i + 1}</div>`).join('')}</div>
+    <div class="grid">${QS.map((q, i) => { const sh = shortSongs().find(x => x.i === i); return `<div class="cell ${media[q.media] ? (sh ? 'short' : 'ok') : ''}" title="${esc(q.title)}${sh ? ` · ${fmt(sh.sec)}초짜리 음원` : ''}">${TYPE[q.type]?.icon || ''}${i + 1}</div>`; }).join('')}</div>
+    ${shortSongs().length ? `<div class="mwarn">⚠️ 10초보다 짧은 음원: ${shortSongs().map(x => `Q${x.i + 1}(${fmt(x.sec)}초)`).join(', ')} — 문제 중에는 반복 재생돼요. 10초 넘게 자른 파일로 바꾸는 걸 권해요.</div>` : ''}
+    <div class="mbgm">🎻 인물 퀴즈 배경음악: ${media.bgm ? `<b>${esc(media.bgm.name)}</b>` : '바흐 「전주곡 C장조」 자동 연주 <span style="opacity:.7">(bgm.mp3 파일을 불러오면 그 곡으로 바뀌어요)</span>'}</div>
   </div>`;
 }
 
@@ -342,10 +439,11 @@ function renderQuestion() {
   // 재생
   if (q.type === 'song') {
     const a = getAudio(q);
-    if (a) { a.pause(); a.volume = 1; try { a.currentTime = q.start || 0; } catch (e) {} const elapsed = (totalMs - st.remainingMs) / 1000; if (elapsed > 0.3) try { a.currentTime = (q.start || 0) + elapsed; } catch (e) {} a.play().catch(() => toast('소리가 안 나면 화면을 한 번 클릭한 뒤 다시 시도해 주세요')); }
+    if (a) { a.pause(); a.volume = 1; a.loop = durations[q.media] != null && durations[q.media] - (q.start || 0) < S.seconds - 0.3; try { a.currentTime = q.start || 0; } catch (e) {} const elapsed = (totalMs - st.remainingMs) / 1000; if (elapsed > 0.3) try { a.currentTime = (q.start || 0) + elapsed; } catch (e) {} a.play().catch(() => toast('소리가 안 나면 화면을 한 번 클릭한 뒤 다시 시도해 주세요')); }
   }
   const im = q.type === 'person' ? getImage(q) : null;
   const cv = $('cv');
+  if (q.type === 'person') startBgm();
   beep(988, 0.12, 0.12, 'square');
 
   const loop = () => {
@@ -361,7 +459,8 @@ function renderQuestion() {
     if (cv && im) drawTiles(cv, im, (totalMs - left) / 1000, st.tileOrder, S.tileGrid || 3, S.tileEverySec || 2, false);
     const hint = $('hint'); if (hint && (S.seconds - left / 1000) >= S.hintAtSecond) hint.classList.add('show');
     if (left <= 0) {
-      if (q.type === 'song' && audio && audioKey === q.media) { audio.pause(); }
+      if (q.type === 'song' && audio && audioKey === q.media) { audio.pause(); audio.loop = false; }
+      if (q.type === 'person') stopBgm(1200);
       const eq = $('eq'); if (eq) eq.classList.add('stop');
       beep(220, 0.5, 0.15, 'sawtooth');
       return;
@@ -398,7 +497,7 @@ function renderReveal() {
       revealAudio = new Audio(rm.url); revealAudio.volume = 1; revealAudio.play().catch(() => {});
     } else {
       const a = getAudio(q);
-      if (a) { a.volume = 1; a.play().catch(() => {}); } // 없으면 문제 음원을 이어서 재생
+      if (a) { a.loop = false; a.volume = 1; if (a.ended) a.currentTime = q.start || 0; a.play().catch(() => {}); } // 없으면 문제 음원을 이어서 재생
     }
     visual = `<div class="eq" style="height:calc(var(--u)*10)">${Array.from({ length: 10 }, (_, i) => `<i style="animation-delay:${(i * 0.17) % 0.9}s"></i>`).join('')}</div>`;
   }
@@ -460,6 +559,61 @@ function renderFinal() {
     const rest = P.filter(p => p.rank > 3).map(p => `${p.rank}위 ${esc(p.name)} (${fmt(p.score)})`);
     const el = $('restList'); el.classList.remove('hidden'); el.innerHTML = rest.join(' · ') || '';
   }
+}
+
+// ---------------- 히든 게임: 사다리 타기 ----------------
+let stopLadder = null;
+const LCOL = ['#e5484d', '#3e63dd', '#f5a524', '#30a46c'];
+function renderHiddenIntro() {
+  stopAllAudio();
+  screen.innerHTML = `<div class="hid-intro">
+    <div class="hid-q" id="hidQ">❓</div>
+    <div class="hid-title hidden" id="hidTitle">🪜 히든 게임 · <em>사다리 타기</em></div>
+    <div class="hid-rules hidden" id="hidRules">
+      <div>① 1~4번 줄 중 하나를 고르고, <b>내 점수의 0~100%(올인)</b>를 걸어요</div>
+      <div>② 가로줄은 배팅이 끝난 뒤 공개! 결과는 완전히 운이에요</div>
+      <div class="pz"><span class="win">1등 +100%</span><span class="win">2등 +50%</span><span class="lose">3등 −50%</span><span class="lose">4등 −100%</span></div>
+      <div class="sub">0%를 걸면 점수 변동 없음 · Space를 누르면 배팅 시작</div>
+    </div></div>`;
+  beep(220, 0.6, 0.12, 'sawtooth');
+  setTimeout(() => { const q = $('hidQ'); if (!q) return; q.classList.add('spin'); beep(440, 0.15, 0.12, 'square'); setTimeout(() => beep(660, 0.15, 0.12, 'square'), 150); }, 900);
+  setTimeout(() => { if (!$('hidTitle')) return; $('hidQ').textContent = '🪜'; $('hidTitle').classList.remove('hidden'); $('hidRules').classList.remove('hidden'); fanfare(); confetti(); }, 1700);
+}
+function renderHiddenBet(changed) {
+  const h = st.hidden || { lineCounts: [0, 0, 0, 0], lineNames: [[], [], [], []], betCount: 0 };
+  if (changed || !$('hidBet')) {
+    screen.innerHTML = `<div class="hid-wrap" id="hidBet">
+      <div class="hid-left"><div class="hid-head">🪜 폰에서 줄을 고르고 점수를 걸어 주세요</div><div class="ladder-box" id="lbox"></div></div>
+      <div class="side hid-side"><h3>💰 배팅 현황</h3><div id="betInfo"></div></div></div>`;
+    drawLadder($('lbox'), null, { hideRungs: true, prizes: h.prizes });
+    beep(660, 0.15, 0.1);
+  }
+  $('betInfo').innerHTML = `<div class="rate">배팅한 사람 <b style="color:#fff">${h.betCount}</b> / ${st.onlineCount}명</div>` +
+    h.lineCounts.map((n, i) => `<div class="lrow"><span class="dot" style="background:${LCOL[i]}">${i + 1}</span><span class="nm">${h.lineNames[i].map(esc).join(', ') || '<span style="opacity:.5">-</span>'}</span><b>${n}명</b></div>`).join('');
+}
+function renderHiddenPlay() {
+  const h = st.hidden;
+  screen.innerHTML = `<div class="hid-wrap">
+    <div class="hid-left"><div class="hid-head" id="lmsg">🪜 사다리 출발!</div><div class="ladder-box" id="lbox"></div></div>
+    <div class="side hid-side"><h3>💰 줄별 배팅</h3>${h.lineCounts.map((n, i) => `<div class="lrow"><span class="dot" style="background:${LCOL[i]}">${i + 1}</span><span class="nm">${h.lineNames[i].map(esc).join(', ') || '<span style="opacity:.5">-</span>'}</span><b>${n}명</b></div>`).join('')}</div></div>`;
+  let tickT = null;
+  const L = h.ladder;
+  stopLadder = drawLadder($('lbox'), L, { prizes: h.prizes, elapsedMs: h.elapsedMs, onArrive: (i, pr) => {
+    const m = $('lmsg'); if (m) m.innerHTML = `<span style="color:${LCOL[i]}">${i + 1}번 줄</span> → <b>${pr.place}등 ${pr.label}</b> ${pr.rate > 0 ? '🎉' : '😱'}`;
+    if (pr.rate > 0) fanfare(); else { beep(330, 0.25, 0.15, 'sawtooth'); setTimeout(() => beep(220, 0.45, 0.15, 'sawtooth'), 220); }
+  } });
+  // 타고 내려가는 동안 똑딱 소리
+  const t0 = performance.now() - (h.elapsedMs || 0), total = L.cols * (L.lineMs + L.gapMs);
+  tickT = setInterval(() => { if (st.phase !== 'hiddenPlay' || performance.now() - t0 > total) { clearInterval(tickT); return; } const t = (performance.now() - t0) % (L.lineMs + L.gapMs); if (t < L.lineMs) beep(1400, 0.03, 0.05, 'square'); }, 180);
+}
+function renderHiddenResult() {
+  const R = (st.hidden && st.hidden.results) || [];
+  const bet = R.filter(r => r.bet > 0);
+  const row = (r) => `<div class="hres ${r.gain > 0 ? 'up' : 'down'}"><span class="dot" style="background:${LCOL[r.line]}">${r.line + 1}</span><span class="nm">${esc(r.name)}</span><span class="d">${r.pct}% · ${r.place}등 ${r.label}</span><b>${r.gain > 0 ? '+' : ''}${fmt(r.gain)}</b></div>`;
+  screen.innerHTML = `<div class="board"><h2>🪜 히든 게임 결과</h2>
+    ${bet.length ? `<div class="hres-grid">${bet.map(row).join('')}</div>` : '<div class="brow">배팅한 사람이 없어요</div>'}
+    <div style="text-align:center;color:var(--mute);font-weight:700;margin-top:6px">${R.length - bet.length ? `배팅 안 한 ${R.length - bet.length}명은 점수 그대로 · ` : ''}Space를 누르면 최종 결과 발표!</div></div>`;
+  fanfare();
 }
 
 function confetti() {

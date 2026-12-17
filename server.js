@@ -10,7 +10,7 @@ const PORT = process.env.PORT || 3000;
 const HOST_KEY = process.env.HOST_KEY || ''; // 설정하면 /host?key=값 으로만 진행 가능
 
 const data = JSON.parse(fs.readFileSync(path.join(__dirname, 'questions.json'), 'utf8'));
-const S = Object.assign({ seconds: 10, correctPoints: 5, pointsPerSecond: 0.5, hintAtSecond: 5, tileGrid: 3, tileEverySec: 2 }, data.settings || {});
+const S = Object.assign({ seconds: 10, correctPoints: 5, pointsPerSecond: 0.5, hintAtSecond: 5, tileGrid: 3, tileEverySec: 2, hiddenGame: true }, data.settings || {});
 const QUESTIONS = data.questions;
 const LETTERS = ['A', 'B', 'C', 'D'];
 
@@ -75,14 +75,55 @@ app.get('/img/:key', (req, res) => {
 
 // ---------------- 게임 상태 ----------------
 const game = {
-  phase: 'lobby', // lobby | ready | question | reveal | ranking | final
+  phase: 'lobby', // lobby | ready | question | reveal | ranking | hiddenIntro | hiddenBet | hiddenPlay | hiddenResult | final
   qIndex: -1,
   qStartedAt: 0,
   timer: null,
   tileOrder: [], // 사진 칸이 열리는 순서 (문제마다 새로 섞음)
   players: new Map(), // id -> player
   lastRound: null,
+  hidden: null, // 히든 사다리 게임 상태
 };
+
+// ---------------- 히든 게임: 사다리 타기 (1부 경마와 같은 배팅 규칙) ----------------
+const LADDER = { cols: 4, rows: 10, lineMs: 3200, gapMs: 500 };
+const PRIZES = [
+  { rate: 1, label: '+100%', place: 1 },
+  { rate: 0.5, label: '+50%', place: 2 },
+  { rate: -0.5, label: '−50%', place: 3 },
+  { rate: -1, label: '−100%', place: 4 },
+];
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// 가로줄: 줄마다 이웃한 두 세로줄을 잇는 칸(0=1·2번, 1=2·3번, 2=3·4번)을 고름. 같은 줄에서 붙어 있는 가로줄은 만들지 않음
+function makeLadder() {
+  const patterns = [[0], [1], [2], [0, 2], [0, 2], [1], [0], [2]];
+  let rungs;
+  do {
+    rungs = [];
+    let prev = [];
+    for (let r = 0; r < LADDER.rows; r++) {
+      // 바로 윗줄과 같은 칸에는 가로줄을 다시 놓지 않음 (지그재그로 제자리 도는 모양 방지)
+      const row = patterns[Math.floor(Math.random() * patterns.length)].filter(c => !prev.includes(c));
+      row.forEach(c => rungs.push([r, c])); prev = row;
+    }
+  } while ([0, 1, 2].some(c => rungs.filter(x => x[1] === c).length < 2));
+  const map = [];
+  for (let s = 0; s < LADDER.cols; s++) {
+    let c = s;
+    for (let r = 0; r < LADDER.rows; r++) {
+      if (rungs.some(x => x[0] === r && x[1] === c)) c++;
+      else if (rungs.some(x => x[0] === r && x[1] === c - 1)) c--;
+    }
+    map.push(c); // s번 줄이 도착하는 아래 칸
+  }
+  return { cols: LADDER.cols, rows: LADDER.rows, rungs, map, prizes: shuffle([0, 1, 2, 3]), lineMs: LADDER.lineMs, gapMs: LADDER.gapMs };
+}
+const ladderTotalMs = () => LADDER.cols * (LADDER.lineMs + LADDER.gapMs);
+// 히든 게임에서 얻거나 잃은 점수를 되돌림 (다시 하거나 앞 문제로 돌아갈 때)
+function undoHidden() {
+  for (const p of game.players.values()) { if (p.hiddenGain) p.score = round1(p.score - p.hiddenGain); p.hiddenGain = 0; }
+  game.hidden = null;
+}
 
 function newId() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
 function round1(x) { return Math.round(x * 10) / 10; }
@@ -135,6 +176,23 @@ function hostView() {
     players: list.map(p => ({ id: p.id, name: p.name, score: p.score, rank: p.rank, online: p.online, prevRank: p.prevRank })),
     lastRound: game.phase === 'reveal' || game.phase === 'ranking' ? game.lastRound : null,
     hostKeyRequired: !!HOST_KEY,
+    hiddenEnabled: S.hiddenGame !== false,
+    hidden: hiddenHostView(),
+  };
+}
+
+function hiddenHostView() {
+  const h = game.hidden;
+  if (!h || !game.phase.startsWith('hidden')) return null;
+  const bets = [...game.players.values()].map(p => ({ p, b: h.bets[p.id] })).filter(x => x.b && x.b.pct > 0);
+  return {
+    prizes: PRIZES,
+    lineCounts: [0, 1, 2, 3].map(i => bets.filter(x => x.b.line === i).length),
+    lineNames: [0, 1, 2, 3].map(i => bets.filter(x => x.b.line === i).map(x => x.p.name)),
+    betCount: bets.length,
+    ladder: game.phase === 'hiddenPlay' || game.phase === 'hiddenResult' ? h.ladder : null,
+    elapsedMs: h.startedAt ? Date.now() - h.startedAt : 0,
+    results: game.phase === 'hiddenResult' ? h.results : null,
   };
 }
 
@@ -151,6 +209,13 @@ function playerView(p) {
     playerCount: game.players.size,
     myChoice: mine ? mine.choice : null,
   };
+  const h = game.hidden;
+  if (h && game.phase.startsWith('hidden')) {
+    v.prizes = PRIZES;
+    v.myBet = h.bets[p.id] || null;
+    if (game.phase === 'hiddenPlay' || game.phase === 'hiddenResult') { v.ladder = h.ladder; v.elapsedMs = h.startedAt ? Date.now() - h.startedAt : 0; }
+    if (game.phase === 'hiddenResult') v.myResult = h.results.find(r => r.id === p.id) || null;
+  }
   if (q && (game.phase === 'ready' || game.phase === 'question' || game.phase === 'reveal')) {
     v.type = q.type;
   }
@@ -189,6 +254,7 @@ function clearTimer() { if (game.timer) { clearTimeout(game.timer); game.timer =
 
 function goReady(i) {
   clearTimer();
+  undoHidden();
   // 이미 진행한 문제로 다시 돌아가면 그 문제의 점수·답변을 되돌림
   for (const p of game.players.values()) {
     const c = p.counted[i];
@@ -253,14 +319,62 @@ function next() {
     case 'reveal': game.phase = 'ranking'; broadcast(); break;
     case 'ranking':
       if (game.qIndex + 1 < QUESTIONS.length) goReady(game.qIndex + 1);
+      else if (S.hiddenGame !== false) startHiddenIntro();
       else { game.phase = 'final'; broadcast(); }
       break;
+    case 'hiddenIntro': startHiddenBet(); break;
+    case 'hiddenBet': startHiddenPlay(); break;
+    case 'hiddenPlay': settleHidden(); break; // 애니메이션 중에 누르면 바로 결과로
+    case 'hiddenResult': game.phase = 'final'; broadcast(); break;
     default: break;
   }
 }
 
+function startHiddenIntro() {
+  clearTimer();
+  undoHidden();
+  game.hidden = { bets: {}, ladder: null, startedAt: 0, results: null };
+  game.phase = 'hiddenIntro';
+  broadcast();
+}
+function startHiddenBet() {
+  if (!game.hidden) game.hidden = { bets: {}, ladder: null, startedAt: 0, results: null };
+  game.phase = 'hiddenBet';
+  broadcast();
+}
+function startHiddenPlay() {
+  clearTimer();
+  const h = game.hidden;
+  h.ladder = makeLadder();
+  h.startedAt = Date.now();
+  game.phase = 'hiddenPlay';
+  game.timer = setTimeout(settleHidden, ladderTotalMs() + 1500);
+  broadcast();
+}
+function settleHidden() {
+  if (game.phase !== 'hiddenPlay') return;
+  clearTimer();
+  const h = game.hidden, L = h.ladder;
+  ranked().forEach(p => { p.prevRank = p.rank; });
+  h.results = [];
+  for (const p of game.players.values()) {
+    const b = h.bets[p.id];
+    const amt = b && b.pct > 0 ? round1(p.score * b.pct / 100) : 0;
+    if (!b || !amt) { h.results.push({ id: p.id, name: p.name, bet: 0, gain: 0, line: b ? b.line : null, pct: 0 }); continue; }
+    const prize = PRIZES[L.prizes[L.map[b.line]]];
+    const before = p.score;
+    p.score = Math.max(0, round1(p.score + amt * prize.rate));
+    p.hiddenGain = round1(p.score - before);
+    h.results.push({ id: p.id, name: p.name, line: b.line, pct: b.pct, bet: amt, place: prize.place, label: prize.label, gain: p.hiddenGain, after: p.score });
+  }
+  h.results.sort((a, b) => (b.gain - a.gain) || (b.bet - a.bet));
+  game.phase = 'hiddenResult';
+  broadcast();
+}
+
 function resetGame(keepPlayers) {
   clearTimer();
+  game.hidden = null;
   game.phase = 'lobby';
   game.qIndex = -1;
   game.lastRound = null;
@@ -268,7 +382,7 @@ function resetGame(keepPlayers) {
     for (const p of game.players.values()) if (p.socketId) io.to(p.socketId).emit('kicked');
     game.players.clear();
   } else {
-    for (const p of game.players.values()) { p.score = 0; p.time = 0; p.answers = {}; p.counted = {}; p.prevRank = null; }
+    for (const p of game.players.values()) { p.score = 0; p.time = 0; p.answers = {}; p.counted = {}; p.prevRank = null; p.hiddenGain = 0; }
   }
   broadcast();
 }
@@ -290,7 +404,8 @@ io.on('connection', (socket) => {
   socket.on('host:next', hostOnly(() => next()));
   socket.on('host:goto', hostOnly((i) => { i = Number(i); if (i >= 0 && i < QUESTIONS.length) goReady(i); }));
   socket.on('host:reset', hostOnly((opt) => resetGame(!!(opt && opt.keepPlayers))));
-  socket.on('host:final', hostOnly(() => { clearTimer(); game.phase = 'final'; broadcast(); }));
+  socket.on('host:final', hostOnly(() => { clearTimer(); if (game.phase === 'hiddenPlay') settleHidden(); game.phase = 'final'; broadcast(); }));
+  socket.on('host:hidden', hostOnly(() => { if (S.hiddenGame !== false) startHiddenIntro(); }));
   socket.on('host:image', hostOnly((msg, ack) => {
     try {
       const key = String(msg && msg.key || '');
@@ -314,7 +429,7 @@ io.on('connection', (socket) => {
     let p = wantId && game.players.get(wantId);
     if (!p) {
       if (!name) { ack && ack({ ok: false, error: '이름을 입력해 주세요' }); return; }
-      p = { id: newId(), name, score: 0, time: 0, answers: {}, counted: {}, joinedAt: Date.now(), online: true, socketId: null, prevRank: null };
+      p = { id: newId(), name, score: 0, time: 0, answers: {}, counted: {}, joinedAt: Date.now(), online: true, socketId: null, prevRank: null, hiddenGain: 0 };
       game.players.set(p.id, p);
     } else if (name) {
       p.name = name;
@@ -338,6 +453,20 @@ io.on('connection', (socket) => {
     const elapsed = Math.min(S.seconds, (Date.now() - game.qStartedAt) / 1000);
     const correct = choice === currentQ().answer;
     p.answers[game.qIndex] = { choice, elapsed: round1(elapsed), correct, points: correct ? scoreFor(elapsed) : 0 };
+    ack && ack({ ok: true });
+    socket.emit('state', playerView(p));
+    io.to('host').emit('state', hostView());
+  });
+
+  // 히든 사다리: 줄(0~3)과 배팅 비율(0~100%) — 사다리를 타기 전까지 몇 번이든 바꿀 수 있음
+  socket.on('hidden:bet', (msg, ack) => {
+    if (role !== 'player') return;
+    const p = game.players.get(playerId);
+    if (!p || game.phase !== 'hiddenBet' || !game.hidden) { ack && ack({ ok: false }); return; }
+    const pct = Math.max(0, Math.min(100, Math.round(Number(msg && msg.pct) || 0)));
+    const line = Number(msg && msg.line);
+    if (!(line >= 0 && line < LADDER.cols)) { ack && ack({ ok: false }); return; }
+    game.hidden.bets[p.id] = { line, pct, amount: round1(p.score * pct / 100) };
     ack && ack({ ok: true });
     socket.emit('state', playerView(p));
     io.to('host').emit('state', hostView());
