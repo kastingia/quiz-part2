@@ -1,7 +1,7 @@
 {
   "settings": {"seconds": 10, "correctPoints": 5, "pointsPerSecond": 0.5, "hintAtSecond": 5, "tileGrid": 3, "tileEverySec": 2},
   "questions": [
-    {"type": "song", "media": "q01", "start": 0, "answer": "C", "title": "쿨 - 해변의 여인", "hint": "1997년 · 쿨", "options": ["애상", "아로하", "해변의 여인", "계곡의 남자"], "revealMedia": "q01r"},
+    {"type": "song", "media": "q01", "start": 0, "answer": "C", "title": "쿨 - 해변의 여인", "hint": "1997년 · 쿨", "options": ["애상", "아로하", "해변의 여인", "계곡의 남자"]},
     {"type": "person", "media": "q02", "answer": "B", "title": "유재석", "hint": "'무한도전' · '놀면 뭐하니?'", "options": ["강호동", "유재석", "신동엽", "메뚜기 (진짜 곤충)"]},
     {"type": "song", "media": "q03", "start": 0, "answer": "D", "title": "소녀시대 - Gee", "hint": "2009년 · 소녀시대", "options": ["Oh!", "소원을 말해봐", "쥐 (Mouse)", "Gee"]},
     {"type": "person", "media": "q04", "answer": "C", "title": "손흥민", "hint": "'찰칵' 세리머니 · 전 토트넘 주장", "options": ["박지성", "이강인", "손흥민", "찰칵 (카메라 셔터)"]},
@@ -9,17 +9,17 @@
     {"type": "person", "media": "q06", "answer": "D", "title": "이재용", "hint": "삼성전자 회장 · 갤럭시", "options": ["정의선", "최태원", "갤럭시 매장 점장님", "이재용"]},
     {"type": "song", "media": "q07", "start": 0, "answer": "A", "title": "서태지와 아이들 - 난 알아요", "hint": "1992년 · 서태지와 아이들", "options": ["난 알아요", "하여가", "컴백홈", "난 몰라요"]},
     {"type": "person", "media": "q08", "answer": "A", "title": "페이커 (이상혁)", "hint": "T1 · 롤드컵 최다 우승", "options": ["페이커", "쵸비", "데프트", "마우스 (진짜 마우스)"]},
-    {"type": "song", "media": "q09", "start": 0, "answer": "B", "title": "싸이 - 강남스타일", "hint": "2012년 · 싸이", "options": ["젠틀맨", "강남스타일", "챔피언", "판교스타일"], "revealMedia": "q09r"},
+    {"type": "song", "media": "q09", "start": 0, "answer": "B", "title": "싸이 - 강남스타일", "hint": "2012년 · 싸이", "options": ["젠틀맨", "강남스타일", "챔피언", "판교스타일"]},
     {"type": "person", "media": "q10", "answer": "B", "title": "송혜교", "hint": "드라마 '태양의 후예' · '더 글로리'", "options": ["전지현", "송혜교", "김태희", "태양의 후예 군견"]},
     {"type": "song", "media": "q11", "start": 0, "answer": "C", "title": "장윤정 - 어머나", "hint": "2004년 · 장윤정", "options": ["짠짜라", "이따이따요", "어머나", "아이고 허리야"]},
     {"type": "person", "media": "q12", "answer": "C", "title": "젠슨 황", "hint": "엔비디아 CEO · 트레이드마크 가죽 재킷", "options": ["샘 올트먼", "리사 수", "젠슨 황", "가죽 재킷 공장 사장님"]},
     {"type": "song", "media": "q13", "start": 0, "answer": "A", "title": "로제 & 브루노 마스 - APT.", "hint": "2024년 · 로제 & 브루노 마스", "options": ["APT.", "아파트 (윤수일)", "number one girl", "오피스텔"]},
     {"type": "person", "media": "q14", "answer": "D", "title": "김연아", "hint": "2010 밴쿠버 올림픽 피겨 금메달", "options": ["손연재", "박세리", "피겨 스케이트화 (신발)", "김연아"]},
-    {"type": "song", "media": "q15", "start": 0, "answer": "D", "title": "김건모 - 잘못된 만남", "hint": "1995년 · 김건모", "options": ["핑계", "잘못된 퇴근", "스피드", "잘못된 만남"], "revealMedia": "q15r"},
+    {"type": "song", "media": "q15", "start": 0, "answer": "D", "title": "김건모 - 잘못된 만남", "hint": "1995년 · 김건모", "options": ["핑계", "잘못된 퇴근", "스피드", "잘못된 만남"]},
     {"type": "person", "media": "q16", "answer": "A", "title": "봉준호", "hint": "영화 '기생충' · 아카데미 작품상", "options": ["봉준호", "박찬욱", "류승완", "기생충 박멸 업체 사장님"]},
     {"type": "song", "media": "q17", "start": 0, "answer": "B", "title": "에이티즈 - BAD", "hint": "2026년 · 에이티즈(ATEEZ)", "options": ["WORK", "BAD", "BOUNCY", "밭 (田)"]},
     {"type": "person", "media": "q18", "answer": "B", "title": "이정재", "hint": "'오징어 게임' 456번 · 영화 '관상' 수양대군", "options": ["이병헌", "이정재", "정우성", "오징어 게임 진행요원 (세모)"]},
-    {"type": "song", "media": "q19", "start": 0, "answer": "D", "title": "버스커버스커 - 벚꽃 엔딩", "hint": "2012년 · 버스커버스커", "options": ["여수 밤바다", "처음엔 사랑이란게", "벚꽃 연금", "벚꽃 엔딩"], "revealMedia": "q19r"},
+    {"type": "song", "media": "q19", "start": 0, "answer": "D", "title": "버스커버스커 - 벚꽃 엔딩", "hint": "2012년 · 버스커버스커", "options": ["여수 밤바다", "처음엔 사랑이란게", "벚꽃 연금", "벚꽃 엔딩"]},
     {"type": "person", "media": "q20", "answer": "C", "title": "일론 머스크", "hint": "테슬라 · 스페이스X", "options": ["마크 저커버그", "제프 베이조스", "일론 머스크", "화성인"]}
   ]
 }
