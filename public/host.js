@@ -62,7 +62,9 @@ async function idbClear() { const db = await idb(); return new Promise((res) => 
 function keyFromName(name) {
   const m = name.match(/(\d+)/);
   if (!m) return null;
-  return 'q' + String(parseInt(m[1], 10)).padStart(2, '0');
+  // '정답'이 들어간 파일(예: q02_정답.mp3)은 정답 공개 때 트는 음원
+  const isReveal = /정답|reveal/i.test(name);
+  return 'q' + String(parseInt(m[1], 10)).padStart(2, '0') + (isReveal ? 'r' : '');
 }
 function setMedia(key, blob, name) {
   if (media[key]) URL.revokeObjectURL(media[key].url);
@@ -189,7 +191,8 @@ function fadeOut(a, ms = 500) {
   const step = () => { const k = (performance.now() - t0) / ms; if (k >= 1) { a.pause(); a.volume = v0 || 1; return; } a.volume = Math.max(0, v0 * (1 - k)); requestAnimationFrame(step); };
   step();
 }
-function stopAllAudio() { if (audio && !audio.paused) fadeOut(audio, 400); }
+let revealAudio = null;
+function stopAllAudio() { if (audio && !audio.paused) fadeOut(audio, 400); if (revealAudio && !revealAudio.paused) fadeOut(revealAudio, 400); }
 
 
 // ---------------- 그리기 ----------------
@@ -211,6 +214,11 @@ function render() {
   if (st.phase === 'final') { if (changed) { finalStep = 0; renderFinal.lastStep = 0; stopAllAudio(); } renderFinal(); }
 }
 
+function quizName() {
+  const t = new Set(QS.map(q => q.type));
+  return t.has('song') && t.has('person') ? '노래 & 인물' : t.has('person') ? '인물' : '노래';
+}
+
 function mediaGrid() {
   if (!QS.length) return '';
   const ok = QS.filter(q => media[q.media]).length;
@@ -230,8 +238,8 @@ function renderLobby() {
     screen.innerHTML = `<div class="lobby" id="lobbyRoot">
       <div class="qrbox"><div class="lead">📱 QR을 찍고 입장!</div><img src="/qr?url=${encodeURIComponent(joinUrl)}" alt="QR"><div class="url">${esc(joinUrl.replace(/^https?:\/\//, ''))}</div></div>
       <div class="lobby-right">
-        <div class="big-title">노래 & 인물 <em>스피드 퀴즈</em></div>
-        <div class="rules"><span class="rule">👤 개인전</span><span class="rule">⏱ 문제당 10초</span><span class="rule">✅ 정답 5점</span><span class="rule">⚡ 남은 1초당 +0.5점</span><span class="rule">💡 인물은 5초에 힌트</span></div>
+        <div class="big-title">${quizName()} <em>스피드 퀴즈</em></div>
+        <div class="rules"><span class="rule">👤 개인전</span><span class="rule">🎯 ${QS.length}문제</span><span class="rule">⏱ 문제당 10초</span><span class="rule">✅ 정답 5점</span><span class="rule">⚡ 남은 1초당 +0.5점</span><span class="rule">💡 5초에 힌트</span></div>
         <div class="count" id="cnt"></div>
         <div class="chips" id="chips"></div>
         <div id="mediaBox"></div>
@@ -366,8 +374,16 @@ function renderReveal() {
   let visual = '';
   if (q.type === 'person' && media[q.media] && media[q.media].kind === 'image') visual = `<img src="${media[q.media].url}" alt="">`;
   if (q.type === 'song') {
-    const a = getAudio(q);
-    if (a) { a.volume = 1; a.play().catch(() => {}); } // 정답 공개 때 노래 이어서 재생
+    const rm = q.revealMedia && media[q.revealMedia];
+    if (rm && rm.kind === 'audio') {
+      // 정답 공개용 음원이 따로 있으면 그걸 처음부터 재생
+      if (audio) audio.pause();
+      if (revealAudio) revealAudio.pause();
+      revealAudio = new Audio(rm.url); revealAudio.volume = 1; revealAudio.play().catch(() => {});
+    } else {
+      const a = getAudio(q);
+      if (a) { a.volume = 1; a.play().catch(() => {}); } // 없으면 문제 음원을 이어서 재생
+    }
     visual = `<div class="eq" style="height:calc(var(--u)*10)">${Array.from({ length: 10 }, (_, i) => `<i style="animation-delay:${(i * 0.17) % 0.9}s"></i>`).join('')}</div>`;
   }
   screen.innerHTML = `
