@@ -10,7 +10,7 @@ const PORT = process.env.PORT || 3000;
 const HOST_KEY = process.env.HOST_KEY || ''; // 설정하면 /host?key=값 으로만 진행 가능
 
 const data = JSON.parse(fs.readFileSync(path.join(__dirname, 'questions.json'), 'utf8'));
-const S = Object.assign({ seconds: 10, correctPoints: 5, pointsPerSecond: 0.5, hintAtSecond: 5, tileGrid: 3, tileEverySec: 2, hiddenGame: true, hiddenBonus: 820 }, data.settings || {});
+const S = Object.assign({ seconds: 10, correctPoints: 5, pointsPerSecond: 0.5, hintAtSecond: 5, tileGrid: 3, tileEverySec: 2, hiddenGame: true, hiddenBonus: 82 }, data.settings || {});
 const QUESTIONS = data.questions;
 const LETTERS = ['A', 'B', 'C', 'D'];
 
