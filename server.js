@@ -438,6 +438,8 @@ io.on('connection', (socket) => {
     const name = String((msg && msg.name) || '').trim().slice(0, 12);
     const wantId = msg && msg.id;
     let p = wantId && game.players.get(wantId);
+    // 초기화·서버 재시작으로 없어진 예전 참가자는 자동으로 되살리지 않음 → 이름 입력 화면으로
+    if (wantId && !p) { ack && ack({ ok: false, expired: true }); return; }
     if (!p) {
       if (!name) { ack && ack({ ok: false, error: '이름을 입력해 주세요' }); return; }
       p = { id: newId(), name, score: 0, time: 0, answers: {}, counted: {}, joinedAt: Date.now(), online: true, socketId: null, prevRank: null, hiddenGain: 0, hiddenBonus: 0 };

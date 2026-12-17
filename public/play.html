@@ -113,7 +113,7 @@ function showJoin(err){
       <h1>2부 퀴즈</h1>
       <p class="sub">이름을 입력하고 입장하세요<br>빨리 맞힐수록 점수가 높아요!</p>
     </div>
-    <input id="nm" maxlength="12" placeholder="이름 (예: 홍길동)" value="${esc(me.name)}" autocomplete="off">
+    <input id="nm" maxlength="12" placeholder="이름 (예: 홍길동)" value="" autocomplete="off">
     ${err ? `<p class="sub" style="color:#ff8a8a;text-align:center">${esc(err)}</p>` : ''}
     <button class="btn" id="go">입장하기</button>`;
   const nm = document.getElementById('nm');
