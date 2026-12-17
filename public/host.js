@@ -157,6 +157,14 @@ $('nextBtn').onclick = next;
 $('menuBtn').onclick = () => $('menu').classList.toggle('open');
 $('gotoBtn').onclick = () => { if (confirm('선택한 문제로 이동할까요? (그 문제를 이미 했다면 점수를 되돌리고 다시 진행해요)')) socket.emit('host:goto', $('gotoSel').value); $('menu').classList.remove('open'); };
 $('mediaBtn').onclick = () => { $('fileIn').click(); $('menu').classList.remove('open'); };
+$('mediaClearBtn').onclick = async () => {
+  $('menu').classList.remove('open');
+  if (!confirm('이 노트북에 저장된 음원·사진을 모두 지울까요? (문제가 바뀌었을 때 예전 파일을 정리하는 용도)')) return;
+  for (const k in media) URL.revokeObjectURL(media[k].url);
+  media = {}; audio = null; audioKey = ''; img = null; imgKey = ''; sentImages.clear();
+  try { await idbClear(); } catch (e) {}
+  toast('모두 지웠어요. 새 파일을 불러와 주세요'); sceneKey = ''; render();
+};
 $('fsBtn').onclick = toggleFS;
 $('muteBtn').onclick = toggleMute;
 $('finalBtn').onclick = () => { if (confirm('남은 문제를 건너뛰고 최종 결과로 갈까요?')) socket.emit('host:final'); $('menu').classList.remove('open'); };
